@@ -179,8 +179,10 @@ Réponse :
 Diagnostic : pour chaque journal par défaut, indique si le flux est joignable depuis le serveur, le nombre d'articles et la date du plus récent. Utilise le même cache que `/api/feeds`.
 
 ```json
-{ "ok": false, "available": 8, "total": 9, "region": "cdg1", "feeds": [{ "id": "le-figaro", "ok": false, "items": 0, "error": "Réponse HTTP 403" }] }
+{ "ok": true, "available": 9, "total": 9, "region": "cdg1", "feeds": [{ "id": "le-monde", "ok": true, "items": 16, "error": null }] }
 ```
+
+`GET /api/health?url=<flux>&url=<flux>` vérifie à la place les flux indiqués (20 au maximum), par exemple pour tester un flux avant de l'ajouter dans les réglages.
 
 ## Architecture
 
@@ -190,7 +192,7 @@ app/
   page.tsx                Page d'accueil (rend <FeedReader />)
   globals.css             Palette éditoriale claire et sombre, Tailwind CSS 4
   api/feeds/route.ts      POST /api/feeds
-  api/health/route.ts     GET /api/health (état des flux par défaut)
+  api/health/route.ts     GET /api/health (état des flux)
   favicon.ico
 components/
   FeedReader.tsx          Application principale : filtres, liste, actions
@@ -218,5 +220,6 @@ scripts/
 ## Limites connues
 
 - Certains sites de presse filtrent les requêtes venant d'hébergeurs cloud. Le flux concerné est alors signalé comme « momentanément indisponible ».
+- Les flux par défaut ont été choisis parce qu'ils répondent depuis Vercel (région `cdg1`). Le flux « Une » des Échos et le flux général du Télégramme refusent ces requêtes : l'application utilise donc le flux Économie des Échos et le flux Bretagne du Télégramme. Vous pouvez ajouter d'autres rubriques dans les réglages, après les avoir testées avec `/api/health?url=…`.
 - L'application ne transmet aucune requête à Europresse : le titre est copié dans le presse-papiers, et il reste à le coller dans la recherche.
 - Les adresses du proxy (`bnf.idm.oclc.org`) peuvent évoluer. Elles se modifient dans **Réglages → Portail BnF**.

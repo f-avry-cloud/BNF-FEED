@@ -19,7 +19,7 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
   {
     id: "les-echos",
     name: "Les Échos",
-    url: "https://services.lesechos.fr/rss/les-echos-une.xml",
+    url: "https://services.lesechos.fr/rss/les-echos-economie.xml",
     category: "Économie",
     accessType: "europresse",
     enabled: true,
@@ -59,7 +59,7 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
   {
     id: "arret-sur-images",
     name: "Arrêt sur images",
-    url: "https://www.arretsurimages.net/rss/all.xml",
+    url: "https://api.arretsurimages.net/api/public/rss/all-content",
     category: "Investigation",
     accessType: "ezproxy_direct",
     enabled: true,
@@ -75,7 +75,7 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
   {
     id: "le-telegramme",
     name: "Le Télégramme",
-    url: "https://www.letelegramme.fr/rss.xml",
+    url: "https://www.letelegramme.fr/bretagne/rss.xml",
     category: "Régionale",
     accessType: "europresse",
     enabled: true,
