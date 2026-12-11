@@ -493,3 +493,28 @@ export async function aggregateFeeds(urls: string[], force = false): Promise<Fee
 
   return { items, errors, fetchedAt: new Date().toISOString() };
 }
+
+export interface FeedStatus {
+  url: string;
+  ok: boolean;
+  items: number;
+  /** Date du plus récent article, si connue. */
+  latest: string | null;
+  error: string | null;
+}
+
+/** État de chaque flux (utilise le même cache que `aggregateFeeds`). */
+export async function checkFeeds(urls: string[]): Promise<FeedStatus[]> {
+  const results = await Promise.allSettled(urls.map((url) => getFeedItems(url)));
+  return results.map((result, index) => {
+    if (result.status === "rejected") {
+      return { url: urls[index], ok: false, items: 0, latest: null, error: describeError(result.reason) };
+    }
+    const latest = result.value
+      .map((item) => item.publishedAt)
+      .filter((date): date is string => Boolean(date))
+      .sort()
+      .at(-1);
+    return { url: urls[index], ok: true, items: result.value.length, latest: latest ?? null, error: null };
+  });
+}

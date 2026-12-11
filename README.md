@@ -5,7 +5,7 @@ Progressive Web App minimaliste qui agrège les flux RSS publics de la presse fr
 - Next.js 16 (App Router), TypeScript, Tailwind CSS 4, `rss-parser`, `lucide-react`
 - Aucune base de données, aucune variable d'environnement, aucune API d'IA
 - Configuration stockée dans le `localStorage` du navigateur, avec export et import JSON
-- Installable sur iPhone (Safari), Android et ordinateur (Chrome, Edge)
+- Installable sur ordinateur (Chrome, Edge), iPhone et iPad (Chrome ou Safari) et Android
 
 ## Principe et cadre d'utilisation
 
@@ -25,7 +25,7 @@ Le titre copié est nettoyé pour maximiser les résultats dans Europresse : sup
 
 ## Lancer en local
 
-Prérequis : **Node.js 20.9 ou plus récent**.
+Prérequis : **Node.js 22**.
 
 ```bash
 npm install
@@ -72,19 +72,29 @@ L'application doit être servie en **HTTPS**, condition nécessaire à l'install
 
 ## Installer la PWA
 
-### iPhone ou iPad (Safari)
+Presse BnF fonctionne aussi comme un simple site, dans un onglet de n'importe quel navigateur récent. L'installation ajoute seulement une icône et un affichage plein écran.
 
-1. Ouvrez l'adresse de l'application dans **Safari**.
-2. Touchez le bouton **Partager** (carré avec une flèche vers le haut).
-3. Choisissez **Sur l'écran d'accueil**, puis **Ajouter**.
-
-L'application s'ouvre ensuite en plein écran, sans barre d'adresse. Les articles s'ouvrent dans Safari : connectez-vous une première fois au portail de la BnF dans Safari pour que votre session soit active.
+> **Session BnF.** Les articles s'ouvrent dans un navigateur, qui doit avoir une session BnF ouverte. Connectez-vous au portail de la BnF dans le navigateur qui ouvre les liens : celui de l'onglet ou, pour une application installée sur iPhone, celui que choisit iOS. En cas de doute, connectez-vous une fois au portail dans Chrome et une fois dans Safari.
 
 ### Ordinateur (Chrome ou Edge)
 
 1. Ouvrez l'adresse de l'application.
 2. Cliquez sur l'icône **Installer** à droite de la barre d'adresse, ou passez par le menu **⋮**, puis la commande d'installation de l'application.
 3. Confirmez. Presse BnF apparaît alors parmi vos applications et s'ouvre dans sa propre fenêtre.
+
+Les articles s'ouvrent dans des onglets de Chrome, avec la session BnF que vous y avez déjà.
+
+### iPhone ou iPad avec Chrome (iOS 16.4 ou plus récent)
+
+1. Ouvrez l'adresse de l'application dans **Chrome**.
+2. Touchez le bouton **Partager** (dans la barre d'adresse ou dans le menu **⋯**).
+3. Choisissez **Sur l'écran d'accueil**, puis **Ajouter**.
+
+### iPhone ou iPad avec Safari
+
+1. Ouvrez l'adresse de l'application dans **Safari**.
+2. Touchez le bouton **Partager** (carré avec une flèche vers le haut).
+3. Choisissez **Sur l'écran d'accueil**, puis **Ajouter**.
 
 ### Android (Chrome)
 
@@ -164,6 +174,14 @@ Réponse :
 - **Cache mémoire** (Map avec TTL) : 10 minutes par flux, et 2 minutes pour les échecs. Le bouton *Actualiser* envoie `force: true`, ce qui ignore les entrées de plus de 30 secondes. En cas d'échec, une copie de moins de 24 heures est servie en secours.
 - **Sécurité** : 50 URLs au plus par requête, http(s) uniquement, flux de 5 Mo au plus, 4 redirections au plus. En production, les adresses locales et privées sont refusées (protection SSRF). En développement, elles sont autorisées pour faciliter les tests avec un flux local.
 
+### `GET /api/health`
+
+Diagnostic : pour chaque journal par défaut, indique si le flux est joignable depuis le serveur, le nombre d'articles et la date du plus récent. Utilise le même cache que `/api/feeds`.
+
+```json
+{ "ok": false, "available": 8, "total": 9, "region": "cdg1", "feeds": [{ "id": "le-figaro", "ok": false, "items": 0, "error": "Réponse HTTP 403" }] }
+```
+
 ## Architecture
 
 ```
@@ -172,6 +190,7 @@ app/
   page.tsx                Page d'accueil (rend <FeedReader />)
   globals.css             Palette éditoriale claire et sombre, Tailwind CSS 4
   api/feeds/route.ts      POST /api/feeds
+  api/health/route.ts     GET /api/health (état des flux par défaut)
   favicon.ico
 components/
   FeedReader.tsx          Application principale : filtres, liste, actions

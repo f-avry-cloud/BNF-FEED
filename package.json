@@ -29,7 +29,7 @@
     "typescript": "^5"
   },
   "engines": {
-    "node": ">=20.9.0"
+    "node": "22.x"
   },
   "description": "Agrégateur PWA de flux RSS de la presse française, avec lecture via le portail BnF / Europresse."
 }
