@@ -1,0 +1,203 @@
+# Presse BnF
+
+Progressive Web App minimaliste qui agrège les flux RSS publics de la presse française et ouvre chaque article **via le portail de la BnF** : directement au travers du proxy EZproxy, ou dans **Europresse** (le titre est copié pour être collé dans la recherche).
+
+- Next.js 16 (App Router), TypeScript, Tailwind CSS 4, `rss-parser`, `lucide-react`
+- Aucune base de données, aucune variable d'environnement, aucune API d'IA
+- Configuration stockée dans le `localStorage` du navigateur, avec export et import JSON
+- Installable sur iPhone (Safari), Android et ordinateur (Chrome, Edge)
+
+## Principe et cadre d'utilisation
+
+L'application **ne fait aucun web scraping d'Europresse et ne contourne aucune authentification**.
+
+1. Le serveur récupère uniquement des **flux RSS publics** (`POST /api/feeds`).
+2. Pour lire un article, le navigateur de l'utilisateur est redirigé vers les **adresses officielles du proxy de la BnF** (`bnf.idm.oclc.org`). L'accès repose sur la session ouverte par l'utilisateur avec sa propre carte de lecteur. L'application ne demande et ne stocke aucun identifiant.
+
+Deux modes d'accès, réglables pour chaque journal :
+
+| Mode | Journaux par défaut | Effet du bouton principal |
+| --- | --- | --- |
+| `ezproxy_direct` (« Lire via BnF ») | Mediapart, Arrêt sur images | Ouvre `https://bnf.idm.oclc.org/login?url=<article encodé>` dans un nouvel onglet |
+| `europresse` (« Ouvrir dans Europresse ») | Le Monde, Les Échos, Le Figaro, Libération, Courrier international, Ouest-France, Le Télégramme | Copie le titre nettoyé dans le presse-papiers, affiche « Titre copié : collez-le dans la recherche Europresse », marque l'article comme lu et ouvre le portail Europresse |
+
+Le titre copié est nettoyé pour maximiser les résultats dans Europresse : suppression des suffixes de média (` - Le Monde`, ` | Les Échos`…), des rubriques en tête (`VIDÉO.`, `INFO LE FIGARO -`…), des guillemets et des espaces superflus.
+
+## Lancer en local
+
+Prérequis : **Node.js 20.9 ou plus récent**.
+
+```bash
+npm install
+npm run dev
+```
+
+Ouvrez <http://localhost:3000>.
+
+Le Service Worker n'est enregistré qu'en production. Pour tester l'installation de la PWA en local :
+
+```bash
+npm run build
+npm start
+```
+
+Autres commandes :
+
+| Commande | Rôle |
+| --- | --- |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | Vérification TypeScript |
+| `npm run icons` | Régénère les icônes (`public/icons/`, `app/favicon.ico`) |
+
+## Déployer sur Vercel
+
+Aucune variable d'environnement n'est nécessaire.
+
+**Depuis le tableau de bord**
+
+1. Poussez le dépôt sur GitHub, GitLab ou Bitbucket.
+2. Sur [vercel.com/new](https://vercel.com/new), importez le dépôt. Le framework Next.js est détecté automatiquement.
+3. Cliquez sur **Deploy**.
+
+**En ligne de commande**
+
+```bash
+npx vercel          # déploiement de prévisualisation
+npx vercel --prod   # déploiement en production
+```
+
+L'application doit être servie en **HTTPS**, condition nécessaire à l'installation de la PWA et à la copie dans le presse-papiers. C'est le cas par défaut sur Vercel.
+
+> Le cache des flux est conservé en mémoire, instance par instance. Sur une plateforme serverless, une instance qui vient de démarrer récupère donc à nouveau les flux.
+
+## Installer la PWA
+
+### iPhone ou iPad (Safari)
+
+1. Ouvrez l'adresse de l'application dans **Safari**.
+2. Touchez le bouton **Partager** (carré avec une flèche vers le haut).
+3. Choisissez **Sur l'écran d'accueil**, puis **Ajouter**.
+
+L'application s'ouvre ensuite en plein écran, sans barre d'adresse. Les articles s'ouvrent dans Safari : connectez-vous une première fois au portail de la BnF dans Safari pour que votre session soit active.
+
+### Ordinateur (Chrome ou Edge)
+
+1. Ouvrez l'adresse de l'application.
+2. Cliquez sur l'icône **Installer** à droite de la barre d'adresse, ou passez par le menu **⋮**, puis la commande d'installation de l'application.
+3. Confirmez. Presse BnF apparaît alors parmi vos applications et s'ouvre dans sa propre fenêtre.
+
+### Android (Chrome)
+
+Menu **⋮**, puis **Installer l'application** (ou **Ajouter à l'écran d'accueil**).
+
+## Utilisation
+
+- **Barre supérieure** : recherche instantanée (insensible aux accents, raccourci `/`), filtres *Tous*, *Non lus* et *Favoris*, sélecteur des journaux défilable, bouton d'actualisation et accès aux **Réglages**.
+- **Carte d'article** : journal, heure relative, titre, chapô sur trois lignes au plus, bouton principal BnF/Europresse, lien discret vers l'article original, boutons lu/non lu et favori.
+- **Réglages** :
+  - activer ou désactiver chaque journal et choisir son mode d'accès ;
+  - ajouter un flux RSS ou Atom (mode `Europresse` ou `Accès direct EZproxy`) ;
+  - personnaliser l'adresse du portail Europresse et le préfixe EZproxy ;
+  - *Tout marquer comme lu* ;
+  - *Exporter la configuration (JSON)* et *Importer une configuration*.
+
+Les favoris conservent une copie de l'article : ils restent disponibles après la disparition de l'article des flux.
+
+## Données stockées dans le navigateur
+
+| Clé `localStorage` | Contenu |
+| --- | --- |
+| `presse-bnf:config` | Journaux, articles lus, favoris, adresses du portail (exportable) |
+| `presse-bnf:articles` | Derniers articles reçus, pour un affichage immédiat au démarrage et hors ligne |
+
+Format du fichier exporté :
+
+```json
+{
+  "app": "presse-bnf",
+  "exportedAt": "2026-12-11T09:00:00.000Z",
+  "version": 1,
+  "feeds": [{ "id": "le-monde", "name": "Le Monde", "url": "https://www.lemonde.fr/rss/une.xml", "category": "Nationale", "accessType": "europresse", "enabled": true }],
+  "europresseUrl": "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/Search/ResultMobile",
+  "ezproxyPrefix": "https://bnf.idm.oclc.org/login?url=",
+  "readArticles": { "<id>": 1765443600000 },
+  "favorites": { "<id>": { "title": "…", "link": "…" } }
+}
+```
+
+À l'import, le fichier est entièrement validé : les entrées invalides sont ignorées et les journaux par défaut manquants sont rétablis.
+
+## API
+
+### `POST /api/feeds`
+
+```json
+{ "urls": ["https://www.lemonde.fr/rss/une.xml"], "force": false }
+```
+
+Réponse :
+
+```json
+{
+  "items": [
+    {
+      "id": "1x9k2…",
+      "title": "…",
+      "link": "https://…",
+      "description": "Chapô en texte brut",
+      "image": "https://…",
+      "publishedAt": "2026-12-11T08:12:00.000Z",
+      "feedUrl": "https://www.lemonde.fr/rss/une.xml",
+      "feedTitle": "Le Monde.fr"
+    }
+  ],
+  "errors": [{ "url": "https://…", "message": "Délai dépassé (8 s)" }],
+  "fetchedAt": "2026-12-11T08:15:00.000Z"
+}
+```
+
+- Les flux sont récupérés **en parallèle**, avec un délai maximal de **8 secondes par flux**. Un flux lent ou en panne n'empêche pas l'affichage des autres.
+- Le XML est analysé par `rss-parser` (RSS 0.9x, 1.0, 2.0 et Atom). L'encodage est détecté via l'en-tête HTTP ou le prologue XML, ISO-8859-1 compris.
+- Les balises HTML des descriptions sont supprimées et les entités décodées.
+- L'image est extraite de `enclosure`, `media:content`, `media:thumbnail` ou, à défaut, de la première balise `<img>`.
+- Les paramètres de suivi (`xtor`, `utm_*`…) sont retirés. Les articles sont dédoublonnés par URL, puis triés par date décroissante.
+- **Cache mémoire** (Map avec TTL) : 10 minutes par flux, et 2 minutes pour les échecs. Le bouton *Actualiser* envoie `force: true`, ce qui ignore les entrées de plus de 30 secondes. En cas d'échec, une copie de moins de 24 heures est servie en secours.
+- **Sécurité** : 50 URLs au plus par requête, http(s) uniquement, flux de 5 Mo au plus, 4 redirections au plus. En production, les adresses locales et privées sont refusées (protection SSRF). En développement, elles sont autorisées pour faciliter les tests avec un flux local.
+
+## Architecture
+
+```
+app/
+  layout.tsx              Métadonnées, PWA, balises Apple Web App, thème
+  page.tsx                Page d'accueil (rend <FeedReader />)
+  globals.css             Palette éditoriale claire et sombre, Tailwind CSS 4
+  api/feeds/route.ts      POST /api/feeds
+  favicon.ico
+components/
+  FeedReader.tsx          Application principale : filtres, liste, actions
+  TopBar.tsx              Barre supérieure fixe
+  ArticleCard.tsx         Carte d'article
+  SettingsPanel.tsx       Tiroir des réglages (élément <dialog> natif)
+  Toast.tsx               Notification temporaire (4 s)
+  ServiceWorkerRegistration.tsx
+lib/
+  default-feeds.ts        Flux par défaut
+  bnf-resolver.ts         cleanArticleTitle() et resolveArticleAction()
+  server/feed-fetcher.ts  Téléchargement, analyse, cache et dédoublonnage (serveur)
+  config.ts               Modèle de configuration, validation, export et import
+  config-store.ts         Magasin localStorage (useSyncExternalStore)
+  articles-store.ts       Articles reçus et cache local
+  text.ts, format.ts, clipboard.ts, use-now.ts, types.ts
+public/
+  manifest.json           Manifeste PWA (display: standalone)
+  sw.js                   Service Worker léger
+  icons/                  Icônes SVG et PNG (any, maskable, apple-touch-icon)
+scripts/
+  generate-icons.mjs      Génération des icônes avec sharp
+```
+
+## Limites connues
+
+- Certains sites de presse filtrent les requêtes venant d'hébergeurs cloud. Le flux concerné est alors signalé comme « momentanément indisponible ».
+- L'application ne transmet aucune requête à Europresse : le titre est copié dans le presse-papiers, et il reste à le coller dans la recherche.
+- Les adresses du proxy (`bnf.idm.oclc.org`) peuvent évoluer. Elles se modifient dans **Réglages → Portail BnF**.
