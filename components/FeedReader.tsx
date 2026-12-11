@@ -264,6 +264,7 @@ export function FeedReader() {
                   <span className="font-medium text-ink">{error.feed?.name}</span> — {error.message}
                 </li>
               ))}
+              <li className="pt-1">Les articles déjà reçus de ces journaux restent affichés.</li>
             </ul>
           </details>
         )}

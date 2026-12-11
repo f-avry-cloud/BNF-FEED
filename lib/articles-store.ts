@@ -103,6 +103,24 @@ export function getArticlesAge(): number {
   return fetchedAt ? Date.now() - Date.parse(fetchedAt) : Number.POSITIVE_INFINITY;
 }
 
+function publishedTime(item: FeedItem): number {
+  return item.publishedAt ? Date.parse(item.publishedAt) : 0;
+}
+
+/**
+ * Un flux qui échoue ponctuellement (refus passager d'un journal, délai
+ * dépassé) ne doit pas faire disparaître ses articles : on garde ceux déjà
+ * reçus pour ce flux, mêlés par date aux nouveaux.
+ */
+function keepItemsOfFailedFeeds(data: FeedsResponseBody, previous: FeedItem[]): FeedItem[] {
+  if (data.errors.length === 0 || previous.length === 0) return data.items;
+  const failed = new Set(data.errors.map((error) => error.url));
+  const ids = new Set(data.items.map((item) => item.id));
+  const kept = previous.filter((item) => failed.has(item.feedUrl) && !ids.has(item.id));
+  if (kept.length === 0) return data.items;
+  return [...data.items, ...kept].sort((a, b) => publishedTime(b) - publishedTime(a));
+}
+
 /**
  * Récupère les articles des flux donnés. Une requête en cours est annulée
  * si une nouvelle est lancée (changement de la liste des flux, par exemple).
@@ -133,9 +151,10 @@ export async function refreshArticles(urls: string[], options: { force?: boolean
     }
     const data = (await response.json()) as FeedsResponseBody;
     if (controller !== current) return;
-    writeCache(data.items, data.fetchedAt);
+    const items = keepItemsOfFailedFeeds(data, getState().items);
+    writeCache(items, data.fetchedAt);
     setState({
-      items: data.items,
+      items,
       errors: data.errors,
       fetchedAt: data.fetchedAt,
       status: "ready",
