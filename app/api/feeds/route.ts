@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { aggregateFeeds } from "@/lib/server/feed-fetcher";
+import { normalizeFeedUrls } from "@/lib/server/feed-urls";
 import type { FeedsRequestBody } from "@/lib/types";
 
 /**
@@ -16,7 +17,6 @@ import type { FeedsRequestBody } from "@/lib/types";
 export const maxDuration = 30;
 
 const MAX_URLS = 50;
-const MAX_URL_LENGTH = 2048;
 
 type ParsedBody = { ok: true; urls: string[]; force: boolean } | { ok: false; error: string };
 
@@ -29,23 +29,12 @@ function parseBody(body: unknown): ParsedBody {
     return { ok: false, error: "Le champ « urls » doit être un tableau d'URLs." };
   }
 
-  const unique = new Set<string>();
-  for (const value of urls) {
-    if (typeof value !== "string") continue;
-    const trimmed = value.trim();
-    if (!trimmed || trimmed.length > MAX_URL_LENGTH) continue;
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") unique.add(trimmed);
-    } catch {
-      // URL invalide : ignorée.
-    }
-  }
+  const unique = normalizeFeedUrls(urls);
 
-  if (unique.size > MAX_URLS) {
+  if (unique.length > MAX_URLS) {
     return { ok: false, error: `Trop de flux (maximum ${MAX_URLS}).` };
   }
-  return { ok: true, urls: [...unique], force: force === true };
+  return { ok: true, urls: unique, force: force === true };
 }
 
 export async function POST(request: Request) {
