@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckCheck, CircleCheck, Download, Plus, RotateCcw, Trash2, Upload, X, Zap } from "lucide-react";
+import { CheckCheck, CircleCheck, Download, LogIn, Plus, RotateCcw, Trash2, Upload, X, Zap } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import {
+  BNF_RECONNECT_URL,
   DEFAULT_EUROPRESSE_URL,
   DEFAULT_EZPROXY_PREFIX,
   isValidPortalUrl,
@@ -405,6 +406,18 @@ function PortalSection({
       title="Portail BnF"
       description="Adresses utilisées pour ouvrir les articles. Elles passent par le proxy de la BnF et s'appuient sur votre session ouverte dans le navigateur."
     >
+      <div className="mb-5 rounded-md border border-line bg-surface px-3 py-3">
+        <p className="text-sm font-medium">Déconnecté de la BnF&nbsp;?</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          Si Europresse demande un identifiant ou affiche une erreur de session, rouvrez la session par
+          l&apos;entrée officielle de la BnF avec votre compte lecteur, puis rouvrez l&apos;article. Le menu
+          «&nbsp;Presse BnF&nbsp;» du script compagnon, dans Europresse, propose le même bouton.
+        </p>
+        <a href={BNF_RECONNECT_URL} target="_blank" rel="noopener noreferrer" className={`${primaryButtonClass} mt-3`}>
+          <LogIn className="size-4" aria-hidden="true" />
+          Se reconnecter à la BnF
+        </a>
+      </div>
       <form onSubmit={handleSubmit} className="space-y-3" noValidate>
         <div>
           <label htmlFor={`${formId}-europresse`} className="mb-1 block text-sm font-medium">
@@ -658,8 +671,8 @@ function AutoOpenSection() {
         <div className="mb-4 rounded-md border border-accent/40 px-3 py-2.5 text-sm leading-relaxed text-ink">
           <p className="font-medium">Mise à jour disponible : version {COMPANION_LATEST_VERSION}</p>
           <p className="mt-1 text-muted">
-            Elle affiche un bouton « Mode lecture » en bas à droite des pages d&apos;article
-            d&apos;Europresse. Sur iPhone, dans Safari : touchez <strong className="text-ink">Installer le script</strong>{" "}
+            Elle ajoute dans Europresse un menu « Presse BnF » en bas à gauche (retour au fil, reconnexion
+            à la BnF, adresse de la page) et un bouton « Mode lecture » en bas à droite des articles. Sur iPhone, dans Safari : touchez <strong className="text-ink">Installer le script</strong>{" "}
             ci-dessous, ouvrez le menu des extensions (à gauche de l&apos;adresse), touchez Userscripts et validez
             l&apos;installation : la nouvelle version remplace l&apos;ancienne.
           </p>

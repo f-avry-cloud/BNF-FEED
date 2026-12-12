@@ -289,8 +289,8 @@ export function FeedReader() {
           <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted" role="status">
             <CircleArrowUp className="mt-px size-3.5 shrink-0 text-accent" aria-hidden="true" />
             <span>
-              Nouvelle version du script compagnon ({COMPANION_LATEST_VERSION}) : bouton «&nbsp;Mode lecture&nbsp;» sur
-              les pages d&apos;article.{" "}
+              Nouvelle version du script compagnon ({COMPANION_LATEST_VERSION}) : retour au fil et reconnexion BnF
+              depuis Europresse, bouton «&nbsp;Mode lecture&nbsp;».{" "}
               <button type="button" onClick={() => setSettingsOpen(true)} className="underline underline-offset-2 hover:text-ink">
                 Mettre à jour
               </button>

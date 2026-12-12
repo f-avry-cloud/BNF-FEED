@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.5.0
+// @version      1.6.0
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF), ouvre l'article dès qu'il est identifié et l'affiche dans un mode lecture adapté au téléphone.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
@@ -64,7 +64,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.5.0";
+  var VERSION = "1.6.0";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
@@ -73,6 +73,8 @@
   // Entrée officielle de la BnF vers Europresse (ouvre la session Europresse).
   var AUTH_URL =
     "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/access/ip/default.aspx?un=D000067U_1";
+  // Fil d'articles de l'application.
+  var APP_URL = "https://presse-bnf.vercel.app/";
   var SEARCH_PAGES = [
     "/search/reading",
     "/search/simple",
@@ -369,7 +371,18 @@
       var factor = Math.min(4, Math.max(0.25, 1 / scale));
       node.style.right = "auto";
       node.style.bottom = "auto";
-      if (anchor === "top") {
+      if (anchor === "bottom-left" || anchor === "sheet") {
+        // Coin bas-gauche de l'élément placé en bas à gauche de la partie visible.
+        node.style.transformOrigin = "0 100%";
+        node.style.transform = "translate(0, -100%) scale(" + factor.toFixed(4) + ")";
+        node.style.left = viewport.offsetLeft + (anchor === "sheet" ? 8 : 16) * factor + "px";
+        node.style.top = viewport.offsetTop + viewport.height - (anchor === "sheet" ? 8 : 24) * factor + "px";
+        if (anchor === "sheet") {
+          node.style.width = Math.max(200, viewport.width * scale - 16) + "px";
+          node.style.boxSizing = "border-box";
+          node.style.maxHeight = viewport.height * scale * 0.8 + "px";
+        }
+      } else if (anchor === "top") {
         node.style.transformOrigin = "0 0";
         node.style.transform = "scale(" + factor.toFixed(4) + ")";
         node.style.left = viewport.offsetLeft + 8 * factor + "px";
@@ -773,8 +786,155 @@
     return storageDelete();
   }
 
+  /** Page d'Europresse signalant une session absente ou expirée. */
+  function sessionLost() {
+    return /ErrorCode=4000112/i.test(location.search) || location.pathname.toLowerCase().indexOf("/login") === 0;
+  }
+
+  /** Entrée officielle de la BnF vers Europresse : rouvre la session. */
+  function reconnect() {
+    location.href = AUTH_URL;
+  }
+
+  var MENU_CSS =
+    ":host{all:initial}" +
+    "button,a{font:500 15px/1.2 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;cursor:pointer}" +
+    ".toggle{position:fixed;z-index:2147483646;background:#1c1b19;color:#faf9f6;border:0;border-radius:999px;padding:0 15px;min-height:42px;" +
+    "box-shadow:0 6px 20px rgba(0,0,0,.3)}" +
+    ".sheet{position:fixed;z-index:2147483647;overflow:auto;background:#faf9f6;color:#1c1b19;border-radius:14px;padding:14px;" +
+    "box-shadow:0 10px 40px rgba(0,0,0,.35);font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}" +
+    ".sheet[hidden],.toggle[hidden]{display:none}" +
+    ".item{display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;min-height:46px;margin:0 0 8px;padding:0 14px;" +
+    "border:1px solid #d9d4ca;border-radius:10px;background:#fff;color:#1c1b19;text-decoration:none;text-align:center}" +
+    ".item:active{background:#ece8df}" +
+    ".item.main{background:#1c1b19;border-color:#1c1b19;color:#faf9f6}" +
+    ".label{margin:10px 0 4px;font-size:12px;color:#6b665e}" +
+    ".url{margin:0 0 8px;padding:8px;border-radius:6px;background:#efebe3;font:12px/1.4 ui-monospace,Menlo,monospace;" +
+    "word-break:break-all;-webkit-user-select:all;user-select:all}" +
+    ".row{display:flex;gap:8px}.row .item{margin:0}";
+
+  /**
+   * Menu « Presse BnF » en bas à gauche des pages d'Europresse : retour au
+   * fil, reconnexion à la BnF, adresse complète de la page (Safari sur
+   * iPhone n'affiche que le nom du site).
+   */
+  function startMenu() {
+    if (!document.body || document.getElementById("presse-bnf-menu")) return;
+    var host = document.createElement("div");
+    host.id = "presse-bnf-menu";
+    var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+    var style = document.createElement("style");
+    style.textContent = MENU_CSS;
+
+    var toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "toggle";
+    toggle.textContent = "Presse BnF";
+    toggle.setAttribute("aria-label", "Menu Presse BnF : retour au fil, reconnexion, adresse de la page");
+    toggle.setAttribute("aria-expanded", "false");
+
+    var sheet = document.createElement("div");
+    sheet.className = "sheet";
+    sheet.hidden = true;
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-label", "Presse BnF");
+
+    var back = document.createElement("a");
+    back.className = "item main";
+    back.href = APP_URL;
+    back.textContent = "‹ Retour au fil";
+
+    var login = document.createElement("button");
+    login.type = "button";
+    login.className = "item";
+    login.textContent = "Se reconnecter à la BnF";
+    login.addEventListener("click", reconnect);
+
+    var label = document.createElement("div");
+    label.className = "label";
+    label.textContent = "Adresse de cette page";
+    var address = document.createElement("div");
+    address.className = "url";
+
+    var row = document.createElement("div");
+    row.className = "row";
+    var copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "item";
+    copy.textContent = "Copier l'adresse";
+    copy.addEventListener("click", function () {
+      var done = function (ok) {
+        copy.textContent = ok ? "Adresse copiée" : "Sélectionnez l'adresse";
+        if (!ok) {
+          var range = document.createRange();
+          range.selectNodeContents(address);
+          var selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+      };
+      try {
+        navigator.clipboard.writeText(location.href).then(
+          function () {
+            done(true);
+          },
+          function () {
+            done(false);
+          },
+        );
+      } catch (error) {
+        done(false);
+      }
+    });
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "item";
+    close.textContent = "Fermer";
+
+    function setOpen(open) {
+      sheet.hidden = !open;
+      toggle.hidden = open;
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) {
+        address.textContent = location.href;
+        copy.textContent = "Copier l'adresse";
+      }
+    }
+    toggle.addEventListener("click", function () {
+      setOpen(true);
+    });
+    close.addEventListener("click", function () {
+      setOpen(false);
+    });
+    // Un toucher ailleurs dans la page referme le menu.
+    document.addEventListener(
+      "click",
+      function (event) {
+        if (!sheet.hidden && event.target !== host) setOpen(false);
+      },
+      true,
+    );
+
+    row.appendChild(copy);
+    row.appendChild(close);
+    sheet.appendChild(back);
+    sheet.appendChild(login);
+    sheet.appendChild(label);
+    sheet.appendChild(address);
+    sheet.appendChild(row);
+    root.appendChild(style);
+    root.appendChild(toggle);
+    root.appendChild(sheet);
+    document.body.appendChild(host);
+    fitToScreen(toggle, "bottom-left");
+    fitToScreen(sheet, "sheet");
+  }
+
   function onEuropresse(isProxyLogin) {
-    if (!isProxyLogin) hideHighlights();
+    if (!isProxyLogin) {
+      hideHighlights();
+      startMenu();
+    }
     if (!isProxyLogin) {
       // Page d'article : mode lecture direct. Autres pages : article affiché dans la page (aperçu).
       startReader(/^\/document\//i.test(location.pathname)).catch(function () {
@@ -790,7 +950,17 @@
 
     return ready.then(function (pending) {
       // Page de connexion du proxy BnF : la demande est notée, on attend la connexion.
-      if (!pending || isProxyLogin) return;
+      if (isProxyLogin) return;
+      if (!pending) {
+        if (sessionLost()) {
+          showBanner(
+            "connexion BnF perdue",
+            [{ text: "Europresse ne reconnaît plus votre session BnF. Reconnectez-vous avec votre compte lecteur." }],
+            { label: "Se reconnecter à la BnF", run: reconnect },
+          );
+        }
+        return;
+      }
 
       var path = location.pathname.toLowerCase();
 
@@ -1208,6 +1378,10 @@
       saveReaderPrefs(prefs);
     }
 
+    function goToFeed() {
+      location.href = APP_URL;
+    }
+
     function goBack() {
       if (isDocumentPage) history.back();
       else setActive(false, false); // retour à la liste des résultats
@@ -1221,9 +1395,12 @@
       var progress = element("div", "progress");
       progress.appendChild(element("span"));
       var bar = element("div", "bar");
-      bar.appendChild(
+      var nav = element("div", "tools");
+      nav.appendChild(
         button("‹ Retour", isDocumentPage ? "Revenir à la page précédente" : "Revenir à la liste des résultats", goBack),
       );
+      nav.appendChild(button("Fil", "Retour au fil Presse BnF", goToFeed));
+      bar.appendChild(nav);
       var tools = element("div", "tools");
       var smaller = button("A−", "Texte plus petit", function () {
         resize(-1);
@@ -1281,6 +1458,7 @@
       var end = element("div", "end");
       end.appendChild(element("span", "", "Lu via Europresse · BnF"));
       var endTools = element("div", "tools");
+      endTools.appendChild(button("‹ Fil", "Retour au fil Presse BnF", goToFeed));
       endTools.appendChild(
         button("Version d'origine", "Afficher la page d'origine d'Europresse", function () {
           setActive(false, true);
@@ -1322,7 +1500,7 @@
       if (!found) {
         showBanner("mode lecture indisponible ici", [
           { text: "Le texte de l'article n'a pas été reconnu sur cette page." },
-          { text: "Adresse : " + location.pathname, mono: true },
+          { text: "Adresse : " + location.href, mono: true },
           { text: "Une capture d'écran de cette page permettra d'adapter le script." },
         ]);
         return;

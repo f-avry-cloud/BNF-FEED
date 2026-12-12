@@ -21,6 +21,13 @@ export const DEFAULT_EZPROXY_PREFIX = "https://bnf.idm.oclc.org/login?url=";
 export const DEFAULT_EUROPRESSE_URL = "https://nouveau-europresse-com.bnf.idm.oclc.org/Search/Reading";
 
 /**
+ * Entrée officielle de la BnF vers Europresse : après une déconnexion, elle
+ * demande la connexion au compte lecteur puis rouvre la session Europresse.
+ */
+export const BNF_RECONNECT_URL =
+  "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/access/ip/default.aspx?un=D000067U_1";
+
+/**
  * Anciennes adresses par défaut, remplacées par `DEFAULT_EUROPRESSE_URL` dans
  * les configurations enregistrées : elles menaient à la page de connexion
  * d'Europresse au lieu de rattacher la session BnF.

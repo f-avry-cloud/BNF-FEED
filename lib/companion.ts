@@ -10,7 +10,7 @@ import { useSyncExternalStore } from "react";
 export const COMPANION_ATTRIBUTE = "data-presse-bnf-compagnon";
 export const COMPANION_SCRIPT_PATH = "/presse-bnf-europresse.user.js";
 /** Version publiée du script (à garder égale à `@version` dans le script). */
-export const COMPANION_LATEST_VERSION = "1.5.0";
+export const COMPANION_LATEST_VERSION = "1.6.0";
 
 /** Le script installé est-il antérieur à la version publiée ? */
 export function isCompanionOutdated(version: string | null): boolean {
