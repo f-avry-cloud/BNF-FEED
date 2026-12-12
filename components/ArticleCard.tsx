@@ -36,17 +36,28 @@ function ArticleCardComponent({
   const action = useMemo(
     () =>
       resolveArticleAction(
-        { title: article.title, link: article.link, accessType: article.accessType, source: article.source },
+        {
+          title: article.title,
+          link: article.link,
+          accessType: article.accessType,
+          source: article.source,
+          publishedAt: article.publishedAt,
+        },
         { europresseUrl, ezproxyPrefix },
       ),
-    [article.title, article.link, article.accessType, article.source, europresseUrl, ezproxyPrefix],
+    [article.title, article.link, article.accessType, article.source, article.publishedAt, europresseUrl, ezproxyPrefix],
   );
 
   const isDirect = action.mode === "direct";
   // Repères lus par le script compagnon (ouverture automatique dans Europresse).
   const handoff =
     action.mode === "europresse"
-      ? { "data-europresse-query": action.searchQuery, "data-europresse-source": action.source }
+      ? {
+          "data-europresse-query": action.searchQuery,
+          "data-europresse-source": action.source,
+          "data-europresse-url": article.link,
+          "data-europresse-date": article.publishedAt ?? undefined,
+        }
       : {};
   const primaryLabel = isDirect ? "Lire via BnF" : "Ouvrir dans Europresse";
   const primaryHint = isDirect

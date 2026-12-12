@@ -55,14 +55,27 @@ export type ArticleAction =
  */
 export const HANDOFF_QUERY_PARAM = "presse-bnf-q";
 export const HANDOFF_SOURCE_PARAM = "presse-bnf-s";
+export const HANDOFF_URL_PARAM = "presse-bnf-u";
+export const HANDOFF_DATE_PARAM = "presse-bnf-d";
 
-/** Ajoute à l'adresse Europresse le titre à rechercher, dans le fragment. */
-export function withSearchHandoff(portalUrl: string, searchQuery: string, source: string): string {
+export interface SearchHandoff {
+  searchQuery: string;
+  source: string;
+  /** Adresse de l'article : ses mots servent de seconde recherche. */
+  articleUrl?: string;
+  /** Date de publication (ISO) : indique si l'article est peut-être trop récent. */
+  publishedAt?: string | null;
+}
+
+/** Ajoute à l'adresse Europresse, dans le fragment, l'article à rechercher. */
+export function withSearchHandoff(portalUrl: string, handoff: SearchHandoff): string {
   try {
     const url = new URL(portalUrl);
     const params = new URLSearchParams();
-    params.set(HANDOFF_QUERY_PARAM, searchQuery);
-    if (source) params.set(HANDOFF_SOURCE_PARAM, source);
+    params.set(HANDOFF_QUERY_PARAM, handoff.searchQuery);
+    if (handoff.source) params.set(HANDOFF_SOURCE_PARAM, handoff.source);
+    if (handoff.articleUrl) params.set(HANDOFF_URL_PARAM, handoff.articleUrl);
+    if (handoff.publishedAt) params.set(HANDOFF_DATE_PARAM, handoff.publishedAt);
     url.hash = params.toString();
     return url.toString();
   } catch {
@@ -76,6 +89,8 @@ export interface ResolvableArticle {
   accessType?: AccessType;
   /** Nom du journal, utilisé pour retirer un éventuel suffixe du titre. */
   source?: string;
+  /** Date de publication (ISO), transmise au script compagnon. */
+  publishedAt?: string | null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -265,7 +280,12 @@ export function resolveArticleAction(
   const source = article.source ?? "";
   return {
     mode: "europresse",
-    targetUrl: withSearchHandoff(europresseUrl, searchQuery, source),
+    targetUrl: withSearchHandoff(europresseUrl, {
+      searchQuery,
+      source,
+      articleUrl: article.link,
+      publishedAt: article.publishedAt,
+    }),
     searchQuery,
     source,
   };

@@ -109,15 +109,19 @@ Le script compagnon [`public/presse-bnf-europresse.user.js`](public/presse-bnf-e
 
 **Fonctionnement**
 
-1. L'application ajoute à l'adresse Europresse un fragment `#presse-bnf-q=<titre>&presse-bnf-s=<journal>`. Un fragment n'est jamais transmis aux serveurs (ni à la BnF, ni à Europresse). Le script note aussi la demande dans son propre stockage, au cas où une page de connexion BnF ferait perdre le fragment. Les demandes expirent après 10 minutes.
-2. Sur Europresse, le script remplit le champ de recherche avec `TIT_HEAD=<mots du titre>` (recherche dans les titres, toutes archives) et soumet le formulaire.
+1. L'application ajoute à l'adresse Europresse un fragment `#presse-bnf-q=<titre>&presse-bnf-s=<journal>&presse-bnf-u=<adresse de l'article>&presse-bnf-d=<date>`. Un fragment n'est jamais transmis aux serveurs (ni à la BnF, ni à Europresse). Le script note aussi la demande dans son propre stockage, au cas où une page de connexion BnF ferait perdre le fragment. Les demandes expirent après 10 minutes.
+2. Sur Europresse, le script remplit le champ de recherche et soumet le formulaire (toutes archives). Le moteur d'Europresse exige chacun des mots demandés, et le titre web diffère souvent du titre imprimé : tant qu'il n'y a aucun résultat, le script essaie des recherches de plus en plus larges :
+   1. tous les mots du titre, dans les titres (`TIT_HEAD=`) ;
+   2. les mots de l'adresse de l'article, dans les titres (méthode d'Ophirofox : le titre d'origine y figure souvent) ;
+   3. les 4 mots les plus distinctifs (noms propres d'abord, sans la rubrique placée avant les deux-points), dans les titres ;
+   4. les mots principaux du titre, dans le texte (`TEXT=`).
 3. Sur les résultats :
    - un seul résultat : l'article s'ouvre ;
-   - plusieurs résultats : l'article du bon journal et du bon titre s'ouvre, s'il se distingue ; sinon, la liste reste affichée ;
-   - aucun résultat : une seconde recherche est faite dans le texte (`TEXT=`).
+   - plusieurs résultats : l'article du bon journal et du bon titre s'ouvre, s'il se distingue ; sinon, la liste reste affichée avec un bandeau ;
+   - aucun résultat après toutes les recherches : un bandeau « Presse BnF » indique les recherches essayées et, pour un article de moins de 24 h, qu'Europresse l'ajoute souvent avec plusieurs heures de décalage.
 4. Si la session Europresse a expiré (`ErrorCode=4000112`), le script passe par l'entrée officielle de la BnF (`https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/access/ip/default.aspx?un=D000067U_1`), puis relance la recherche.
 
-Le script n'agit que sur une demande venue de l'application : une navigation manuelle dans Europresse n'est pas modifiée. Les repères de page utilisés (`Keywords`, `NativeQuery`, `DateFilter_DateRange`, `resultOperations-count`, `docList-links`) sont ceux de l'extension libre [Ophirofox](https://github.com/lovasoa/ophirofox) ; si Europresse change ses pages, le script s'arrête simplement et la liste ou la page de recherche reste affichée.
+Le script n'agit que sur une demande venue de l'application : une navigation manuelle dans Europresse n'est pas modifiée. Les repères de page utilisés (`Keywords`, `NativeQuery`, `DateFilter_DateRange`, `resultOperations-count`, `docList-links`) sont ceux de l'extension libre [Ophirofox](https://github.com/lovasoa/ophirofox) ; si Europresse change ses pages, le script s'arrête et affiche un bandeau qui indique la page atteinte et la recherche lancée.
 
 **Installation sur iPhone ou iPad (Safari)**
 
@@ -258,6 +262,6 @@ scripts/
 - Certains sites de presse filtrent les requêtes venant d'hébergeurs cloud. Le flux concerné est alors signalé comme « momentanément indisponible ».
 - Les flux par défaut ont été choisis parce qu'ils répondent depuis Vercel (région `cdg1`). Le flux « Une » des Échos et le flux général du Télégramme refusent ces requêtes : l'application utilise donc le flux Économie des Échos et le flux Bretagne du Télégramme. Vous pouvez ajouter d'autres rubriques dans les réglages, après les avoir testées avec `/api/health?url=…`.
 - Le serveur de l'application ne transmet aucune requête à Europresse. Sans script compagnon, le titre est copié dans le presse-papiers et il reste à le coller dans la recherche.
-- Le script compagnon a été vérifié sur une reproduction des pages d'Europresse, construite avec les repères d'Ophirofox. Si une page réelle diffère, le script n'agit pas : la recherche ou la liste des résultats reste affichée, et le titre est dans le presse-papiers.
+- Le script compagnon a été vérifié sur une reproduction des pages d'Europresse, construite avec les repères d'Ophirofox. Si une page réelle diffère, le script s'arrête avec un bandeau explicatif : la recherche ou la liste des résultats reste affichée, et le titre est dans le presse-papiers.
 - Si Europresse affiche sa propre page de connexion, la session Europresse n'est pas encore ouverte par la BnF : ouvrez une fois Europresse depuis la page des ressources à distance du site de la BnF, puis revenez dans l'application.
 - Les adresses du proxy (`bnf.idm.oclc.org`) peuvent évoluer. Elles se modifient dans **Réglages → Portail BnF**.

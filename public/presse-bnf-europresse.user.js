@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.0.1
+// @version      1.1.0
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF) et ouvre l'article dès qu'il est identifié.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
@@ -24,31 +24,40 @@
  * Fonctionnement
  *
  * 1. Dans Presse BnF, le bouton « Ouvrir dans Europresse » ouvre Europresse
- *    (au travers du proxy de la BnF) avec le titre de l'article dans le
- *    fragment de l'adresse (#presse-bnf-q=…), jamais transmis aux serveurs.
- *    Le script note aussi la demande dans son propre stockage, pour le cas où
- *    une page de connexion BnF ferait perdre le fragment.
- * 2. Sur Europresse, le script remplit le formulaire de recherche avec le
- *    titre (recherche dans les titres : TIT_HEAD=) et le soumet.
- * 3. Sur la page de résultats, il ouvre l'article s'il n'y a qu'un résultat,
- *    ou celui du bon journal s'il se distingue. Sinon, la liste reste affichée.
+ *    (au travers du proxy de la BnF) avec, dans le fragment de l'adresse
+ *    (#presse-bnf-q=…), le titre, le journal, l'adresse et la date de
+ *    l'article. Un fragment n'est jamais transmis aux serveurs. Le script
+ *    note aussi la demande dans son propre stockage, pour le cas où une page
+ *    de connexion BnF ferait perdre le fragment.
+ * 2. Sur Europresse, le script lance des recherches de plus en plus larges,
+ *    jusqu'à obtenir un résultat :
+ *      a. tous les mots du titre, dans les titres (TIT_HEAD=) ;
+ *      b. les mots de l'adresse de l'article, dans les titres (méthode
+ *         d'Ophirofox : le titre d'origine y figure souvent) ;
+ *      c. les 4 mots les plus distinctifs du titre, dans les titres (le
+ *         moteur d'Europresse exige chacun des mots demandés) ;
+ *      d. les mots principaux du titre, dans le texte (TEXT=).
+ * 3. Sur les résultats, il ouvre l'article s'il est seul, ou celui du bon
+ *    journal et du bon titre s'il se distingue. Sinon, la liste reste
+ *    affichée. Un bandeau explique ce qui a été cherché quand rien n'est
+ *    trouvé.
  *
  * Tout se passe dans votre navigateur, avec votre propre session BnF.
  * Aucune donnée n'est envoyée ailleurs. Les repères de la page Europresse
- * (Keywords, NativeQuery, DateFilter_DateRange, resultOperations-count,
- * docList-links) sont ceux qu'utilise l'extension libre Ophirofox.
+ * (Keywords, NativeQuery, btnSearch, DateFilter_DateRange,
+ * resultOperations-count, docList-links) sont ceux de l'extension libre
+ * Ophirofox.
  */
 
 (function () {
   "use strict";
 
-  var VERSION = "1.0.1";
+  var VERSION = "1.1.0";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
   var WAIT_TIMEOUT_MS = 12000;
-  var QUERY_PARAM = "presse-bnf-q";
-  var SOURCE_PARAM = "presse-bnf-s";
+  var PARAMS = { query: "presse-bnf-q", source: "presse-bnf-s", url: "presse-bnf-u", published: "presse-bnf-d" };
   // Entrée officielle de la BnF vers Europresse (ouvre la session Europresse).
   var AUTH_URL =
     "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/access/ip/default.aspx?un=D000067U_1";
@@ -60,6 +69,7 @@
     "/search/express",
   ];
   var STOPWORDS = { d: 1, l: 1, et: 1, ou: 1, sauf: 1, sans: 1, or: 1, par: 1 };
+  var ALL_ARCHIVES = "9"; // DateFilter_DateRange : « Dans toutes les archives »
 
   /* ------------------------------- Stockage ------------------------------- */
 
@@ -104,6 +114,7 @@
         var pending = typeof raw === "string" ? JSON.parse(raw) : raw;
         if (!pending || typeof pending.query !== "string" || !pending.query) return null;
         if (Date.now() - Number(pending.at || 0) > PENDING_TTL_MS) return null;
+        if (!Array.isArray(pending.queries)) pending.queries = buildQueries(pending);
         return pending;
       } catch (error) {
         return null;
@@ -115,33 +126,132 @@
     return storageSet(JSON.stringify(pending));
   }
 
-  function newPending(query, source) {
-    return { query: query, source: source || "", at: Date.now(), stage: "search", retried: false, authTried: false };
+  function newPending(fields) {
+    var pending = {
+      query: fields.query,
+      source: fields.source || "",
+      url: fields.url || "",
+      published: fields.published || "",
+      at: Date.now(),
+      stage: "search",
+      attempt: 0,
+      authTried: false,
+    };
+    pending.queries = buildQueries(pending);
+    return pending;
   }
 
-  /* -------------------------------- Outils -------------------------------- */
+  /* --------------------------- Requêtes Europresse ------------------------- */
 
   function normalize(text) {
     return String(text || "")
       .normalize("NFD")
-      .replace(/[̀-ͯ]/g, "")
-      .replace(/œ/gi, "oe")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/œ/g, "oe")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, " ")
       .trim();
   }
 
-  /** Mots du titre pour la recherche Europresse (sans ponctuation ni opérateurs). */
-  function titleKeywords(title) {
-    return String(title)
+  /** Mots du titre (sans ponctuation, ni mots vides, ni opérateurs Europresse). */
+  function titleWords(title) {
+    return String(title || "")
       .replace(/œ/g, "oe")
       .replace(/Œ/g, "Oe")
       .split(/[^\p{L}\p{M}\p{Nd}]+/u)
       .filter(function (word) {
         return word && !STOPWORDS[word.toLowerCase()];
+      });
+  }
+
+  /** Mots de l'adresse de l'article (méthode d'Ophirofox), ou "" s'il y en a moins de 3. */
+  function slugKeywords(url) {
+    var slug = String(url || "").split(/[?#]/)[0].split("/").filter(Boolean).pop() || "";
+    var words = slug
+      .replace(/\.html?$/, "")
+      .split(/[-_]/)
+      .filter(function (word) {
+        return word.length > 3 && !/\d/.test(word);
+      })
+      .slice(0, 5)
+      .map(function (word) {
+        // « lhopital » peut venir de « l'hôpital » : on cherche les deux formes.
+        return /^[ld][aeiouy]/.test(word) ? "(" + word + " OU " + word.slice(1) + ")" : word;
+      });
+    return words.length >= 3 ? words.join(" ") : "";
+  }
+
+  // Mots courants, sans intérêt pour une recherche dans le texte.
+  var COMMON_WORDS = {};
+  ("dans pour avec sous chez vers entre contre selon apres avant depuis pendant comme mais donc " +
+    "leur leurs cette ceux celle celles elle elles nous vous plus moins tres tout tous toute toutes " +
+    "etre avoir fait sont etait encore aussi")
+    .split(" ")
+    .forEach(function (word) {
+      COMMON_WORDS[word] = 1;
+    });
+
+  /**
+   * Les mots les plus distinctifs du titre (au plus `limit`), dans leur ordre :
+   * noms propres d'abord (« Belém », « BCE »), puis les mots les plus longs.
+   * Avec `withoutKicker`, la rubrique placée avant les deux-points
+   * (« Climat : … ») est écartée, car elle manque souvent au titre imprimé.
+   */
+  function distinctiveWords(title, limit, withoutKicker) {
+    var text = String(title || "");
+    if (withoutKicker) {
+      var parts = /^([^:]{1,40}?)\s*:\s+(.+)$/.exec(text);
+      if (parts && significant(titleWords(parts[2])).length >= 3) text = parts[2];
+    }
+    var words = titleWords(text);
+    var candidates = words
+      .map(function (word, index) {
+        return { word: word, index: index, proper: index > 0 && /^\p{Lu}/u.test(word) && word.length >= 2 };
+      })
+      .filter(function (entry) {
+        return entry.proper || isSignificant(entry.word);
+      });
+    if (candidates.length < 2) return words.join(" ");
+    return candidates
+      .sort(function (a, b) {
+        return Number(b.proper) - Number(a.proper) || b.word.length - a.word.length || a.index - b.index;
+      })
+      .slice(0, limit)
+      .sort(function (a, b) {
+        return a.index - b.index;
+      })
+      .map(function (entry) {
+        return entry.word;
       })
       .join(" ");
   }
+
+  function isSignificant(word) {
+    return word.length >= 4 && !COMMON_WORDS[normalize(word)];
+  }
+
+  function significant(words) {
+    return words.filter(isSignificant);
+  }
+
+  function buildQueries(pending) {
+    var queries = [];
+    var add = function (query) {
+      if (query && queries.indexOf(query) === -1) queries.push(query);
+    };
+    var title = titleWords(pending.query).join(" ");
+    if (title) add("TIT_HEAD=" + title);
+    var slug = slugKeywords(pending.url);
+    if (slug) add("TIT_HEAD=" + slug);
+    // Le moteur d'Europresse exige tous les mots demandés : on réduit aux plus distinctifs.
+    var distinctive = distinctiveWords(pending.query, 4, true);
+    if (distinctive) add("TIT_HEAD=" + distinctive);
+    var main = distinctiveWords(pending.query, 6, false);
+    if (main) add("TEXT=" + main);
+    return queries;
+  }
+
+  /* -------------------------------- Outils -------------------------------- */
 
   /** Attend qu'un élément soit présent (pages construites en JavaScript). */
   function waitFor(find, timeout) {
@@ -170,18 +280,63 @@
     });
   }
 
-  function submitForm(field) {
-    var form = field.form;
-    if (!form) return false;
-    form.submit();
-    return true;
+  /** Texte d'un élément, morceaux séparés par des espaces (« titre » + « journal »). */
+  function textOf(element) {
+    var parts = [];
+    var walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
+    return parts.join(" ");
+  }
+
+  function hoursSince(iso) {
+    var time = Date.parse(iso || "");
+    return isNaN(time) ? null : (Date.now() - time) / 3600000;
+  }
+
+  /** Bandeau d'information de Presse BnF, en haut de la page Europresse. */
+  function showBanner(title, lines) {
+    var old = document.getElementById("presse-bnf-banner");
+    if (old) old.remove();
+    var banner = document.createElement("div");
+    banner.id = "presse-bnf-banner";
+    banner.setAttribute("role", "status");
+    banner.style.cssText =
+      "position:fixed;left:8px;right:8px;top:8px;z-index:2147483647;background:#121212;color:#faf9f6;" +
+      "font:14px/1.45 -apple-system,system-ui,sans-serif;padding:12px 40px 12px 14px;border-radius:10px;" +
+      "box-shadow:0 6px 24px rgba(0,0,0,.35);max-height:60vh;overflow:auto";
+    var heading = document.createElement("strong");
+    heading.textContent = "Presse BnF : " + title;
+    banner.appendChild(heading);
+    lines.forEach(function (line) {
+      var p = document.createElement("div");
+      p.style.cssText = "margin-top:6px;opacity:.9" + (line.mono ? ";font:12px/1.4 ui-monospace,Menlo,monospace" : "");
+      p.textContent = line.text;
+      banner.appendChild(p);
+    });
+    var close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Fermer");
+    close.style.cssText =
+      "position:absolute;top:6px;right:8px;background:none;border:0;color:inherit;font-size:22px;line-height:1;padding:4px;cursor:pointer";
+    close.addEventListener("click", function () {
+      banner.remove();
+    });
+    banner.appendChild(close);
+    (document.body || document.documentElement).appendChild(banner);
+  }
+
+  function triedLines(pending) {
+    return pending.queries.slice(0, pending.attempt + 1).map(function (query) {
+      return { text: query, mono: true };
+    });
   }
 
   /* ------------------------------ Presse BnF ------------------------------ */
 
   function onApp() {
     // Signale à l'application que le script est installé. Au démarrage, React
-    // réinitialise les attributs de <html> : la marque est reposée si elle disparaît.
+    // peut réinitialiser les attributs de <html> : la marque est alors reposée.
     var root = document.documentElement;
     var mark = function () {
       if (root.getAttribute(MARK_ATTRIBUTE) !== VERSION) root.setAttribute(MARK_ATTRIBUTE, VERSION);
@@ -189,6 +344,7 @@
     mark();
     new MutationObserver(mark).observe(root, { attributes: true, attributeFilter: [MARK_ATTRIBUTE] });
     window.addEventListener("load", mark);
+
     document.addEventListener(
       "click",
       function (event) {
@@ -196,7 +352,15 @@
         var link = target && target.closest ? target.closest("a[data-europresse-query]") : null;
         if (!link) return;
         var query = link.getAttribute("data-europresse-query");
-        if (query) savePending(newPending(query, link.getAttribute("data-europresse-source")));
+        if (!query) return;
+        savePending(
+          newPending({
+            query: query,
+            source: link.getAttribute("data-europresse-source"),
+            url: link.getAttribute("data-europresse-url"),
+            published: link.getAttribute("data-europresse-date"),
+          }),
+        );
       },
       true,
     );
@@ -204,18 +368,24 @@
 
   /* ------------------------------ Europresse ------------------------------ */
 
-  /** Lit le titre transmis dans le fragment de l'adresse, puis efface le fragment. */
+  /** Lit la demande transmise dans le fragment de l'adresse, puis efface le fragment. */
   function readHandoff() {
     var hash = location.hash ? location.hash.slice(1) : "";
-    if (hash.indexOf(QUERY_PARAM + "=") === -1) return null;
+    if (hash.indexOf(PARAMS.query + "=") === -1) return null;
     var params = new URLSearchParams(hash);
-    var query = params.get(QUERY_PARAM);
     try {
       history.replaceState(history.state, "", location.pathname + location.search);
     } catch (error) {
       /* sans importance */
     }
-    return query ? newPending(query, params.get(SOURCE_PARAM)) : null;
+    var query = params.get(PARAMS.query);
+    if (!query) return null;
+    return newPending({
+      query: query,
+      source: params.get(PARAMS.source),
+      url: params.get(PARAMS.url),
+      published: params.get(PARAMS.published),
+    });
   }
 
   function hideHighlights() {
@@ -224,28 +394,49 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
-  function runSearch(pending, path) {
-    var fieldId = path.indexOf("/search/result") === 0 ? "NativeQuery" : "Keywords";
-    return waitFor(function () {
-      return document.getElementById(fieldId) || document.getElementById("Keywords") || document.getElementById("NativeQuery");
-    }).then(function (field) {
-      if (!field || !field.form) return storageDelete(); // page inattendue : on laisse la main
-      field.value = "TIT_HEAD=" + titleKeywords(pending.query);
-      var range = document.getElementById("DateFilter_DateRange");
-      if (range) range.value = "9"; // toutes les archives
-      pending.stage = "results";
-      return savePending(pending).then(function () {
-        submitForm(field);
-      });
+  /** Remplit le champ de recherche de la page et lance la recherche. */
+  function submitQuery(query) {
+    var fields = ["Keywords", "NativeQuery"]
+      .map(function (id) {
+        return document.getElementById(id);
+      })
+      .filter(Boolean);
+    if (!fields.length) return false;
+    fields.forEach(function (field) {
+      field.value = query;
     });
+    var range = document.getElementById("DateFilter_DateRange");
+    if (range) range.value = ALL_ARCHIVES;
+    var form = fields[0].form;
+    if (form) {
+      form.submit();
+      return true;
+    }
+    var button = document.getElementById("btnSearch");
+    if (button) {
+      button.click();
+      return true;
+    }
+    return false;
   }
 
-  /** Texte d'un élément, morceaux séparés par des espaces (« titre » + « journal »). */
-  function textOf(element) {
-    var parts = [];
-    var walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-    while (walker.nextNode()) parts.push(walker.currentNode.nodeValue);
-    return parts.join(" ");
+  function runSearch(pending) {
+    return waitFor(function () {
+      return document.getElementById("Keywords") || document.getElementById("NativeQuery");
+    }).then(function (field) {
+      var query = pending.queries[pending.attempt];
+      if (!field || !query) {
+        showBanner("recherche impossible sur cette page", [
+          { text: "Le champ de recherche d'Europresse n'a pas été trouvé (" + location.pathname + ")." },
+          { text: "Le titre est dans le presse-papiers : collez-le dans la recherche." },
+        ]);
+        return storageDelete();
+      }
+      pending.stage = "results";
+      return savePending(pending).then(function () {
+        if (!submitQuery(query)) return storageDelete();
+      });
+    });
   }
 
   /** Conteneur d'un résultat : le plus grand ancêtre qui ne contient que ce lien. */
@@ -282,30 +473,46 @@
     return bestScore >= 2 && !tie ? best : null;
   }
 
+  function readCount() {
+    var element = document.querySelector(".resultOperations-count");
+    if (!element || !/\d/.test(element.textContent)) return null;
+    return parseInt(element.textContent.replace(/\D/g, ""), 10);
+  }
+
   function handleResults(pending) {
     return waitFor(function () {
-      var count = document.querySelector(".resultOperations-count");
-      if (count && /\d/.test(count.textContent)) return count;
-      return document.querySelector("a.docList-links");
-    }).then(function (marker) {
+      return readCount() !== null || document.querySelector("a.docList-links");
+    }).then(function () {
+      var count = readCount();
       var links = Array.prototype.slice.call(document.querySelectorAll("a.docList-links"));
-      var countElement = document.querySelector(".resultOperations-count");
-      var count = countElement && /\d/.test(countElement.textContent)
-        ? parseInt(countElement.textContent.replace(/\D/g, ""), 10)
-        : links.length;
 
-      if (!marker || count === 0) {
-        // Aucun résultat dans les titres : une seconde recherche dans le texte.
-        var native = document.getElementById("NativeQuery");
-        if (!pending.retried && native && native.form) {
-          pending.retried = true;
-          native.value = "TEXT=" + titleKeywords(pending.query);
+      if (count === null && !links.length) {
+        showBanner("page de résultats non reconnue", [
+          { text: "Le script n'a trouvé ni le nombre de résultats ni la liste des articles. Europresse a peut-être changé ses pages." },
+          { text: "Recherche lancée :" },
+        ].concat(triedLines(pending)));
+        return storageDelete();
+      }
+
+      if (count === 0 || (count === null && !links.length)) {
+        if (pending.attempt + 1 < pending.queries.length) {
+          pending.attempt += 1;
           return savePending(pending).then(function () {
-            var button = document.getElementById("btnSearch");
-            if (button) button.click();
-            else submitForm(native);
+            if (!submitQuery(pending.queries[pending.attempt])) return storageDelete();
           });
         }
+        var lines = [];
+        var age = hoursSince(pending.published);
+        if (age !== null && age < 24) {
+          var label = age < 1 ? "il y a moins d'une heure" : "il y a " + Math.round(age) + " h";
+          lines.push({
+            text: "Article publié " + label + " : Europresse l'ajoute souvent avec plusieurs heures de décalage. Réessayez plus tard.",
+          });
+        } else {
+          lines.push({ text: "Cet article n'est peut-être pas repris par Europresse, ou sous un autre titre." });
+        }
+        lines.push({ text: "Recherches essayées :" });
+        showBanner("article introuvable dans Europresse", lines.concat(triedLines(pending)));
         return storageDelete();
       }
 
@@ -316,7 +523,11 @@
         var list = found ? Array.prototype.slice.call(found) : [];
         var target = list.length === 1 || count === 1 ? list[0] : pickResult(list, pending);
         return storageDelete().then(function () {
-          if (target) target.click();
+          if (target) {
+            target.click();
+          } else if (list.length) {
+            showBanner(list.length + " résultats", [{ text: "Plusieurs articles correspondent : choisissez dans la liste." }]);
+          }
         });
       });
     });
@@ -325,17 +536,20 @@
   function onEuropresse(isProxyLogin) {
     if (!isProxyLogin) hideHighlights();
     var fromHash = readHandoff();
-    var ready = fromHash ? savePending(fromHash).then(function () { return fromHash; }) : loadPending();
+    var ready = fromHash
+      ? savePending(fromHash).then(function () {
+          return fromHash;
+        })
+      : loadPending();
 
     return ready.then(function (pending) {
       // Page de connexion du proxy BnF : la demande est notée, on attend la connexion.
       if (!pending || isProxyLogin) return;
 
       var path = location.pathname.toLowerCase();
-      var search = location.search;
 
       // Session Europresse expirée ou absente : passage par l'entrée officielle de la BnF.
-      if (/ErrorCode=4000112/i.test(search) || path.indexOf("/login") === 0) {
+      if (/ErrorCode=4000112/i.test(location.search) || path.indexOf("/login") === 0) {
         if (pending.authTried) return storageDelete();
         pending.authTried = true;
         return savePending(pending).then(function () {
@@ -349,12 +563,38 @@
       }
 
       var onResults = path.indexOf("/search/result") === 0;
-      if (pending.stage === "search" && (onResults || SEARCH_PAGES.some(function (p) { return path.indexOf(p) === 0; }))) {
-        return runSearch(pending, path);
+      var onSearch = SEARCH_PAGES.some(function (page) {
+        return path.indexOf(page) === 0;
+      });
+      if (pending.stage === "search" && (onResults || onSearch)) return runSearch(pending);
+      if (pending.stage === "results" && onResults) return handleResults(pending);
+      if (path.indexOf("/access/") === 0) return; // redirection d'Europresse en cours
+
+      if (pending.stage === "results") {
+        showBanner("Europresse n'a pas affiché de résultats", [
+          { text: "Page atteinte : " + location.pathname },
+          { text: "Recherche lancée :" },
+        ].concat(triedLines(pending)));
+        return storageDelete();
       }
-      if (pending.stage === "results" && onResults) {
-        return handleResults(pending);
-      }
+
+      // Page inattendue (accueil…) : recherche sur place si possible, sinon retour à la page de recherche.
+      return waitFor(function () {
+        return document.getElementById("Keywords") || document.getElementById("NativeQuery");
+      }, 4000).then(function (field) {
+        if (field) return runSearch(pending);
+        if (!pending.redirected) {
+          pending.redirected = true;
+          return savePending(pending).then(function () {
+            location.href = "/Search/Reading";
+          });
+        }
+        showBanner("page Europresse inattendue", [
+          { text: "Le script attendait la page de recherche et a trouvé : " + location.pathname },
+          { text: "Le titre est dans le presse-papiers : collez-le dans la recherche." },
+        ]);
+        return storageDelete();
+      });
     });
   }
 
