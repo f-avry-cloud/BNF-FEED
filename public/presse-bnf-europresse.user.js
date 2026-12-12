@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.0.0
+// @version      1.0.1
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF) et ouvre l'article dès qu'il est identifié.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
@@ -42,7 +42,8 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.0.0";
+  var VERSION = "1.0.1";
+  var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
   var WAIT_TIMEOUT_MS = 12000;
@@ -179,8 +180,15 @@
   /* ------------------------------ Presse BnF ------------------------------ */
 
   function onApp() {
-    // Signale à l'application que le script est installé.
-    document.documentElement.setAttribute("data-presse-bnf-compagnon", VERSION);
+    // Signale à l'application que le script est installé. Au démarrage, React
+    // réinitialise les attributs de <html> : la marque est reposée si elle disparaît.
+    var root = document.documentElement;
+    var mark = function () {
+      if (root.getAttribute(MARK_ATTRIBUTE) !== VERSION) root.setAttribute(MARK_ATTRIBUTE, VERSION);
+    };
+    mark();
+    new MutationObserver(mark).observe(root, { attributes: true, attributeFilter: [MARK_ATTRIBUTE] });
+    window.addEventListener("load", mark);
     document.addEventListener(
       "click",
       function (event) {
