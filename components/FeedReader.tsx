@@ -6,7 +6,14 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { getArticlesAge, refreshArticles, useArticlesState } from "@/lib/articles-store";
 import type { ArticleAction } from "@/lib/bnf-resolver";
 import { copyText } from "@/lib/clipboard";
-import { COMPANION_LATEST_VERSION, getCompanionVersion, isCompanionOutdated, useCompanionVersion } from "@/lib/companion";
+import {
+  COMPANION_LATEST_VERSION,
+  COMPANION_LICENCE_VERSION,
+  companionAtLeast,
+  getCompanionVersion,
+  isCompanionOutdated,
+  useCompanionVersion,
+} from "@/lib/companion";
 import { isTooRecentForEuropresse } from "@/lib/config";
 import { setArticleRead, toggleFavorite, useConfig } from "@/lib/config-store";
 import { formatHeaderDate, formatRelativeTime, plural } from "@/lib/format";
@@ -102,7 +109,9 @@ export function FeedReader() {
     [allArticles, delayHours, now],
   );
   const hiddenRecent = allArticles.length - articles.length;
-  const companionOutdated = isCompanionOutdated(useCompanionVersion());
+  const companionVersion = useCompanionVersion();
+  const companionOutdated = isCompanionOutdated(companionVersion);
+  const chainLicence = companionAtLeast(companionVersion, COMPANION_LICENCE_VERSION);
 
   const readArticles = config?.readArticles;
   const favorites = config?.favorites;
@@ -195,6 +204,16 @@ export function FeedReader() {
             });
           }
         });
+      }
+      if (action.mode === "direct" && action.licenceUrl) {
+        if (companionAtLeast(getCompanionVersion(), COMPANION_LICENCE_VERSION)) {
+          showToast("Passage par l'entrée Mediapart de la BnF, puis ouverture de l'article…");
+        } else {
+          showToast("Article réservé aux abonnés ? Activez l'accès Mediapart dans les réglages (Portail BnF).", {
+            tone: "info",
+            duration: 8000,
+          });
+        }
       }
       setArticleRead(article.id, true);
     },
@@ -289,8 +308,8 @@ export function FeedReader() {
           <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted" role="status">
             <CircleArrowUp className="mt-px size-3.5 shrink-0 text-accent" aria-hidden="true" />
             <span>
-              Nouvelle version du script compagnon ({COMPANION_LATEST_VERSION}) : retour au fil et reconnexion BnF
-              depuis Europresse, bouton «&nbsp;Mode lecture&nbsp;».{" "}
+              Nouvelle version du script compagnon ({COMPANION_LATEST_VERSION}) : accès Mediapart par l&apos;entrée de
+              la BnF, menu «&nbsp;Presse BnF&nbsp;» (retour au fil, reconnexion).{" "}
               <button type="button" onClick={() => setSettingsOpen(true)} className="underline underline-offset-2 hover:text-ink">
                 Mettre à jour
               </button>
@@ -352,6 +371,7 @@ export function FeedReader() {
                     onOpenOriginal={handleOpenOriginal}
                     onToggleRead={handleToggleRead}
                     onToggleFavorite={handleToggleFavorite}
+                    chainLicence={chainLicence}
                   />
                 </li>
               ))}

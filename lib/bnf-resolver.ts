@@ -39,6 +39,27 @@ export const LEGACY_EUROPRESSE_URLS: readonly string[] = [
 /** Domaines dont les articles sont accessibles directement via EZproxy. */
 export const EZPROXY_DIRECT_DOMAINS = ["mediapart.fr", "arretsurimages.net"] as const;
 
+/**
+ * Pages d'entrée « licence » : Mediapart ne reconnaît l'abonnement d'une
+ * bibliothèque qu'après un passage, au travers du proxy, par cette page
+ * (liens d'accès des bibliothèques : `login?url=https://www.mediapart.fr/licence`).
+ * Ouvrir directement un article par le proxy ne suffit pas.
+ */
+export const LICENCE_ENTRY_URLS: Readonly<Record<string, string>> = {
+  "mediapart.fr": "https://www.mediapart.fr/licence",
+};
+
+/** Page d'entrée « licence » du titre de cet article, ou `null`. */
+export function licenceEntryFor(articleUrl: string): string | null {
+  try {
+    const host = new URL(articleUrl).hostname.toLowerCase();
+    const domain = Object.keys(LICENCE_ENTRY_URLS).find((name) => host === name || host.endsWith(`.${name}`));
+    return domain ? LICENCE_ENTRY_URLS[domain] : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface ResolverSettings {
   /** URL du portail Europresse (personnalisable dans les réglages). */
   europresseUrl: string;
@@ -52,7 +73,15 @@ export const DEFAULT_RESOLVER_SETTINGS: ResolverSettings = {
 };
 
 export type ArticleAction =
-  | { mode: "direct"; targetUrl: string }
+  | {
+      mode: "direct";
+      targetUrl: string;
+      /**
+       * Passage par la page « licence » du titre, puis article (repris par le
+       * script compagnon grâce au fragment `#presse-bnf-a=`).
+       */
+      licenceUrl?: string;
+    }
   | { mode: "europresse"; targetUrl: string; searchQuery: string; source: string };
 
 /**
@@ -64,6 +93,8 @@ export const HANDOFF_QUERY_PARAM = "presse-bnf-q";
 export const HANDOFF_SOURCE_PARAM = "presse-bnf-s";
 export const HANDOFF_URL_PARAM = "presse-bnf-u";
 export const HANDOFF_DATE_PARAM = "presse-bnf-d";
+/** Article à ouvrir après la page « licence » (accès direct). */
+export const HANDOFF_ARTICLE_PARAM = "presse-bnf-a";
 
 export interface SearchHandoff {
   searchQuery: string;
@@ -277,9 +308,15 @@ export function resolveArticleAction(
       : DEFAULT_EUROPRESSE_URL;
 
   if (article.accessType === "ezproxy_direct" || isEzproxyDirectDomain(article.link)) {
+    const licence = licenceEntryFor(article.link);
     return {
       mode: "direct",
       targetUrl: ezproxyPrefix + encodeURIComponent(article.link),
+      ...(licence && {
+        licenceUrl: `${ezproxyPrefix}${encodeURIComponent(licence)}#${new URLSearchParams({
+          [HANDOFF_ARTICLE_PARAM]: article.link,
+        }).toString()}`,
+      }),
     };
   }
 

@@ -18,6 +18,8 @@ interface ArticleCardProps {
   onOpenOriginal: (article: Article) => void;
   onToggleRead: (article: Article) => void;
   onToggleFavorite: (article: Article) => void;
+  /** Le script compagnon sait ouvrir l'article après la page « licence » (Mediapart). */
+  chainLicence?: boolean;
 }
 
 function ArticleCardComponent({
@@ -31,6 +33,7 @@ function ArticleCardComponent({
   onOpenOriginal,
   onToggleRead,
   onToggleFavorite,
+  chainLicence = false,
 }: ArticleCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const action = useMemo(
@@ -49,7 +52,10 @@ function ArticleCardComponent({
   );
 
   const isDirect = action.mode === "direct";
-  // Repères lus par le script compagnon (ouverture automatique dans Europresse).
+  // Mediapart : page « licence » de la BnF d'abord, puis l'article (script compagnon).
+  const licenceUrl = action.mode === "direct" && chainLicence ? action.licenceUrl : undefined;
+  const href = licenceUrl ?? action.targetUrl;
+  // Repères lus par le script compagnon (ouverture automatique).
   const handoff =
     action.mode === "europresse"
       ? {
@@ -58,7 +64,9 @@ function ArticleCardComponent({
           "data-europresse-url": article.link,
           "data-europresse-date": article.publishedAt ?? undefined,
         }
-      : {};
+      : licenceUrl
+        ? { "data-presse-bnf-article": article.link }
+        : {};
   const primaryLabel = isDirect ? "Lire via BnF" : "Ouvrir dans Europresse";
   const primaryHint = isDirect
     ? `Lire « ${article.title} » via le proxy de la BnF`
@@ -100,7 +108,7 @@ function ArticleCardComponent({
             }`}
           >
             <a
-              href={action.targetUrl}
+              href={href}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => onOpen(article, action)}
@@ -137,7 +145,7 @@ function ArticleCardComponent({
 
       <div className="mt-3 flex items-center gap-1">
         <a
-          href={action.targetUrl}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => onOpen(article, action)}

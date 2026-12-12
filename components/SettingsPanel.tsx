@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import {
   BNF_RECONNECT_URL,
   DEFAULT_EUROPRESSE_URL,
+  LICENCE_ENTRY_URLS,
   DEFAULT_EZPROXY_PREFIX,
   isValidPortalUrl,
 } from "@/lib/bnf-resolver";
@@ -417,6 +418,20 @@ function PortalSection({
           <LogIn className="size-4" aria-hidden="true" />
           Se reconnecter à la BnF
         </a>
+        <p className="mt-4 text-sm font-medium">Mediapart réservé aux abonnés&nbsp;?</p>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          Mediapart ne reconnaît la BnF qu&apos;après un passage par sa page d&apos;entrée, au travers du proxy. Le
+          script compagnon le fait avant chaque article ; sans lui, touchez ce bouton une fois par session, puis
+          rouvrez l&apos;article. Il faut un Pass BnF Lecture/Culture ou Recherche.
+        </p>
+        <a
+          href={(isValidPortalUrl(ezproxyPrefix) ? ezproxyPrefix : DEFAULT_EZPROXY_PREFIX) + encodeURIComponent(LICENCE_ENTRY_URLS["mediapart.fr"])}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${buttonClass} mt-3`}
+        >
+          Activer l&apos;accès Mediapart
+        </a>
       </div>
       <form onSubmit={handleSubmit} className="space-y-3" noValidate>
         <div>
@@ -671,8 +686,9 @@ function AutoOpenSection() {
         <div className="mb-4 rounded-md border border-accent/40 px-3 py-2.5 text-sm leading-relaxed text-ink">
           <p className="font-medium">Mise à jour disponible : version {COMPANION_LATEST_VERSION}</p>
           <p className="mt-1 text-muted">
-            Elle ajoute dans Europresse un menu « Presse BnF » en bas à gauche (retour au fil, reconnexion
-            à la BnF, adresse de la page) et un bouton « Mode lecture » en bas à droite des articles. Sur iPhone, dans Safari : touchez <strong className="text-ink">Installer le script</strong>{" "}
+            Elle ouvre les articles de Mediapart après la page d&apos;entrée de la BnF, et ajoute dans Europresse et
+            Mediapart un menu « Presse BnF » en bas à gauche (retour au fil, reconnexion, adresse de la page).
+            Sur iPhone, dans Safari : touchez <strong className="text-ink">Installer le script</strong>{" "}
             ci-dessous, ouvrez le menu des extensions (à gauche de l&apos;adresse), touchez Userscripts et validez
             l&apos;installation : la nouvelle version remplace l&apos;ancienne.
           </p>

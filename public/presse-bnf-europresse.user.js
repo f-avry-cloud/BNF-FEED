@@ -1,13 +1,14 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.6.0
+// @version      1.7.0
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF), ouvre l'article dès qu'il est identifié et l'affiche dans un mode lecture adapté au téléphone.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
 // @match        https://nouveau-europresse-com.bnf.idm.oclc.org/*
 // @match        https://nouveau.europresse.com/*
 // @match        https://bnf.idm.oclc.org/*
+// @match        https://www-mediapart-fr.bnf.idm.oclc.org/*
 // @grant        GM.getValue
 // @grant        GM.setValue
 // @grant        GM.deleteValue
@@ -64,17 +65,28 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.6.0";
+  var VERSION = "1.7.0";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
   var WAIT_TIMEOUT_MS = 12000;
-  var PARAMS = { query: "presse-bnf-q", source: "presse-bnf-s", url: "presse-bnf-u", published: "presse-bnf-d" };
+  var PARAMS = {
+    query: "presse-bnf-q",
+    source: "presse-bnf-s",
+    url: "presse-bnf-u",
+    published: "presse-bnf-d",
+    article: "presse-bnf-a",
+  };
   // Entrée officielle de la BnF vers Europresse (ouvre la session Europresse).
   var AUTH_URL =
     "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/access/ip/default.aspx?un=D000067U_1";
   // Fil d'articles de l'application.
   var APP_URL = "https://presse-bnf.vercel.app/";
+  // Mediapart : l'abonnement de la BnF n'est reconnu qu'après un passage par
+  // cette page d'entrée, au travers du proxy ; l'article est ouvert ensuite.
+  var MEDIAPART_LICENCE_URL = "https://www.mediapart.fr/licence";
+  var MEDIAPART_KEY = "presse-bnf:mediapart";
+  var EZPROXY_LOGIN = "https://bnf.idm.oclc.org/login?url=";
   var SEARCH_PAGES = [
     "/search/reading",
     "/search/simple",
@@ -107,6 +119,16 @@
     try {
       if (hasGM("setValue")) return Promise.resolve(GM.setValue(key, value));
       if (typeof GM_setValue === "function") return Promise.resolve(GM_setValue(key, value));
+    } catch (error) {
+      /* stockage indisponible */
+    }
+    return Promise.resolve();
+  }
+
+  function gmDelete(key) {
+    try {
+      if (hasGM("deleteValue")) return Promise.resolve(GM.deleteValue(key));
+      if (typeof GM_deleteValue === "function") return Promise.resolve(GM_deleteValue(key));
     } catch (error) {
       /* stockage indisponible */
     }
@@ -472,6 +494,12 @@
       "click",
       function (event) {
         var target = event.target;
+        var direct = target && target.closest ? target.closest("a[data-presse-bnf-article]") : null;
+        if (direct) {
+          // Mediapart : l'article à ouvrir après la page d'entrée de la BnF.
+          gmSet(MEDIAPART_KEY, JSON.stringify({ url: direct.getAttribute("data-presse-bnf-article"), at: Date.now() }));
+          return;
+        }
         var link = target && target.closest ? target.closest("a[data-europresse-query]") : null;
         if (!link) return;
         var query = link.getAttribute("data-europresse-query");
@@ -818,7 +846,8 @@
    * fil, reconnexion à la BnF, adresse complète de la page (Safari sur
    * iPhone n'affiche que le nom du site).
    */
-  function startMenu() {
+  function startMenu(options) {
+    var settings = options || {};
     if (!document.body || document.getElementById("presse-bnf-menu")) return;
     var host = document.createElement("div");
     host.id = "presse-bnf-menu";
@@ -847,8 +876,8 @@
     var login = document.createElement("button");
     login.type = "button";
     login.className = "item";
-    login.textContent = "Se reconnecter à la BnF";
-    login.addEventListener("click", reconnect);
+    login.textContent = settings.reconnectLabel || "Se reconnecter à la BnF";
+    login.addEventListener("click", settings.reconnect || reconnect);
 
     var label = document.createElement("div");
     label.className = "label";
@@ -1010,6 +1039,69 @@
           { text: "Le titre est dans le presse-papiers : collez-le dans la recherche." },
         ]);
         return storageDelete();
+      });
+    });
+  }
+
+  /* ------------------------------- Mediapart ------------------------------ */
+
+  /** Adresse d'une page de Mediapart au travers du proxy (www.mediapart.fr → www-mediapart-fr.bnf.idm.oclc.org). */
+  function mediapartViaProxy(url) {
+    try {
+      var parsed = new URL(url);
+      if (!/(^|\.)mediapart\.fr$/i.test(parsed.hostname)) return null;
+      var host = parsed.hostname.toLowerCase().replace(/-/g, "--").replace(/\./g, "-");
+      return "https://" + host + ".bnf.idm.oclc.org" + parsed.pathname + parsed.search;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  /** Repasse par l'entrée Mediapart de la BnF, puis revient à la page en cours. */
+  function reactivateMediapart() {
+    var back = /^\/licence/i.test(location.pathname)
+      ? Promise.resolve()
+      : gmSet(MEDIAPART_KEY, JSON.stringify({ url: "https://www.mediapart.fr" + location.pathname + location.search, at: Date.now() }));
+    back.then(function () {
+      location.href = EZPROXY_LOGIN + encodeURIComponent(MEDIAPART_LICENCE_URL);
+    });
+  }
+
+  /**
+   * Après la page d'entrée « licence » (ou la page où Mediapart y renvoie),
+   * ouvre l'article demandé dans l'application, au travers du proxy.
+   */
+  function onMediapart() {
+    startMenu({ reconnectLabel: "Réactiver l'accès Mediapart", reconnect: reactivateMediapart });
+    var hash = location.hash ? location.hash.slice(1) : "";
+    var fromHash = null;
+    if (hash.indexOf(PARAMS.article + "=") !== -1) {
+      fromHash = new URLSearchParams(hash).get(PARAMS.article);
+      try {
+        history.replaceState(history.state, "", location.pathname + location.search);
+      } catch (error) {
+        /* adresse laissée telle quelle */
+      }
+    }
+    var ready = fromHash
+      ? Promise.resolve({ url: fromHash, at: Date.now() })
+      : gmGet(MEDIAPART_KEY).then(function (raw) {
+          try {
+            return typeof raw === "string" ? JSON.parse(raw) : raw;
+          } catch (error) {
+            return null;
+          }
+        });
+    return ready.then(function (pending) {
+      if (!pending || !pending.url || !(Date.now() - pending.at < PENDING_TTL_MS)) return;
+      var target = mediapartViaProxy(pending.url);
+      return gmDelete(MEDIAPART_KEY).then(function () {
+        if (!target || new URL(target).pathname === location.pathname) return; // article déjà affiché
+        showBanner("accès Mediapart via la BnF", [{ text: "Entrée Mediapart de la BnF franchie : ouverture de l'article…" }]);
+        // Laisse la page d'entrée enregistrer l'accès avant de partir.
+        setTimeout(function () {
+          location.href = target;
+        }, 1500);
       });
     });
   }
@@ -1603,6 +1695,8 @@
       onEuropresse(true);
     } else if (/europresse/.test(host)) {
       onEuropresse(false);
+    } else if (/mediapart/.test(host)) {
+      onMediapart();
     } else {
       onApp();
     }
