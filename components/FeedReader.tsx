@@ -6,6 +6,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, ty
 import { getArticlesAge, refreshArticles, useArticlesState } from "@/lib/articles-store";
 import type { ArticleAction } from "@/lib/bnf-resolver";
 import { copyText } from "@/lib/clipboard";
+import { getCompanionVersion } from "@/lib/companion";
 import { setArticleRead, toggleFavorite, useConfig } from "@/lib/config-store";
 import { formatHeaderDate, formatRelativeTime, plural } from "@/lib/format";
 import { normalizeForSearch } from "@/lib/text";
@@ -169,8 +170,12 @@ export function FeedReader() {
     (article: Article, action: ArticleAction) => {
       if (action.mode === "europresse") {
         // La copie doit être déclenchée pendant le clic (activation utilisateur).
+        // Elle sert aussi de solution de repli quand le script compagnon est installé.
+        const automatic = getCompanionVersion() !== null;
         void copyText(action.searchQuery).then((copied) => {
-          if (copied) {
+          if (automatic) {
+            showToast("Recherche de l'article dans Europresse…");
+          } else if (copied) {
             showToast("Titre copié : collez-le dans la recherche Europresse");
           } else {
             showToast(`Copie impossible. Recherchez dans Europresse : « ${action.searchQuery} »`, {

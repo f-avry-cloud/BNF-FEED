@@ -43,10 +43,15 @@ function ArticleCardComponent({
   );
 
   const isDirect = action.mode === "direct";
+  // Repères lus par le script compagnon (ouverture automatique dans Europresse).
+  const handoff =
+    action.mode === "europresse"
+      ? { "data-europresse-query": action.searchQuery, "data-europresse-source": action.source }
+      : {};
   const primaryLabel = isDirect ? "Lire via BnF" : "Ouvrir dans Europresse";
   const primaryHint = isDirect
     ? `Lire « ${article.title} » via le proxy de la BnF`
-    : `Copier le titre et ouvrir Europresse pour « ${article.title} »`;
+    : `Ouvrir « ${article.title} » dans Europresse`;
   const relative = formatRelativeTime(article.publishedAt, now);
   const showImage = Boolean(article.image) && !imageFailed;
 
@@ -88,6 +93,7 @@ function ArticleCardComponent({
               target="_blank"
               rel="noopener noreferrer"
               onClick={() => onOpen(article, action)}
+              {...handoff}
               className="decoration-line decoration-1 underline-offset-4 hover:underline"
             >
               {article.title}
@@ -124,6 +130,7 @@ function ArticleCardComponent({
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => onOpen(article, action)}
+          {...handoff}
           title={primaryHint}
           className="inline-flex h-9 items-center gap-1.5 rounded-md bg-ink px-3.5 text-sm font-medium text-paper transition-opacity hover:opacity-85 active:opacity-75"
         >

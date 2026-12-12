@@ -46,7 +46,29 @@ export const DEFAULT_RESOLVER_SETTINGS: ResolverSettings = {
 
 export type ArticleAction =
   | { mode: "direct"; targetUrl: string }
-  | { mode: "europresse"; targetUrl: string; searchQuery: string };
+  | { mode: "europresse"; targetUrl: string; searchQuery: string; source: string };
+
+/**
+ * Paramètres du fragment (`#…`) ajouté à l'adresse Europresse pour le script
+ * compagnon : titre à rechercher et nom du journal. Un fragment n'est jamais
+ * envoyé aux serveurs ; sans script compagnon, il est simplement ignoré.
+ */
+export const HANDOFF_QUERY_PARAM = "presse-bnf-q";
+export const HANDOFF_SOURCE_PARAM = "presse-bnf-s";
+
+/** Ajoute à l'adresse Europresse le titre à rechercher, dans le fragment. */
+export function withSearchHandoff(portalUrl: string, searchQuery: string, source: string): string {
+  try {
+    const url = new URL(portalUrl);
+    const params = new URLSearchParams();
+    params.set(HANDOFF_QUERY_PARAM, searchQuery);
+    if (source) params.set(HANDOFF_SOURCE_PARAM, source);
+    url.hash = params.toString();
+    return url.toString();
+  } catch {
+    return portalUrl;
+  }
+}
 
 export interface ResolvableArticle {
   title: string;
@@ -239,9 +261,12 @@ export function resolveArticleAction(
     };
   }
 
+  const searchQuery = cleanArticleTitle(article.title, article.source);
+  const source = article.source ?? "";
   return {
     mode: "europresse",
-    targetUrl: europresseUrl,
-    searchQuery: cleanArticleTitle(article.title, article.source),
+    targetUrl: withSearchHandoff(europresseUrl, searchQuery, source),
+    searchQuery,
+    source,
   };
 }

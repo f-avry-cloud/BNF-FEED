@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCheck, Download, Plus, RotateCcw, Trash2, Upload, X } from "lucide-react";
+import { CheckCheck, CircleCheck, Download, Plus, RotateCcw, Trash2, Upload, X, Zap } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import {
@@ -8,6 +8,7 @@ import {
   DEFAULT_EZPROXY_PREFIX,
   isValidPortalUrl,
 } from "@/lib/bnf-resolver";
+import { COMPANION_SCRIPT_PATH, useCompanionVersion } from "@/lib/companion";
 import { exportFileName, isHttpUrl, parseImportedConfig, serializeConfigForExport, type AppConfig } from "@/lib/config";
 import {
   addFeed,
@@ -94,6 +95,7 @@ export function SettingsPanel({ open, onClose, config, unreadIds, onNotify }: Se
               ezproxyPrefix={config.ezproxyPrefix}
               onNotify={onNotify}
             />
+            <AutoOpenSection />
             <ReadingSection
               unreadIds={unreadIds}
               readCount={Object.keys(config.readArticles).length}
@@ -563,6 +565,92 @@ function BackupSection({ config, onNotify }: { config: AppConfig; onNotify: Sett
 
 /* --------------------------------- À propos -------------------------------- */
 
+function AutoOpenSection() {
+  const version = useCompanionVersion();
+  const stepClass = "list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-muted";
+  const summaryClass = "cursor-pointer py-1 text-sm font-medium text-ink";
+
+  return (
+    <Section
+      title="Ouverture automatique"
+      description={
+        "Avec le script compagnon, \u00ab\u00a0Ouvrir dans Europresse\u00a0\u00bb lance seul la recherche du titre et ouvre l'article quand il est identifié. Plus rien à coller."
+      }
+    >
+      <p
+        className={`mb-4 flex items-start gap-2 rounded-md border px-3 py-2.5 text-sm ${
+          version ? "border-ink/20 bg-surface text-ink" : "border-line text-muted"
+        }`}
+        role="status"
+      >
+        {version ? (
+          <>
+            <CircleCheck className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden="true" />
+            <span>Script compagnon actif dans ce navigateur (version {version}).</span>
+          </>
+        ) : (
+          <>
+            <Zap className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>Script compagnon non détecté dans ce navigateur.</span>
+          </>
+        )}
+      </p>
+
+      <details className="border-t border-line py-2" open={!version}>
+        <summary className={summaryClass}>iPhone ou iPad (Safari)</summary>
+        <ol className={`${stepClass} mt-2`}>
+          <li>
+            Installez l&apos;application gratuite <strong className="text-ink">Userscripts</strong> depuis
+            l&apos;App Store, ouvrez-la une fois et acceptez le dossier proposé.
+          </li>
+          <li>
+            Dans <strong className="text-ink">Réglages → Apps → Safari → Extensions</strong>, activez Userscripts
+            et autorisez-la sur tous les sites web.
+          </li>
+          <li>
+            Dans Safari, touchez <strong className="text-ink">Installer le script</strong> ci-dessous, puis ouvrez
+            le menu des extensions (à gauche de l&apos;adresse), touchez Userscripts et installez le script.
+          </li>
+          <li>
+            Lisez la presse dans un <strong className="text-ink">onglet Safari</strong> : les extensions ne
+            fonctionnent ni dans Chrome sur iPhone, ni dans une app ajoutée à l&apos;écran d&apos;accueil.
+          </li>
+        </ol>
+      </details>
+
+      <details className="border-t border-b border-line py-2">
+        <summary className={summaryClass}>Ordinateur (Chrome ou Edge)</summary>
+        <ol className={`${stepClass} mt-2`}>
+          <li>
+            Installez l&apos;extension <strong className="text-ink">Tampermonkey</strong> depuis le Chrome Web
+            Store.
+          </li>
+          <li>
+            Si Chrome le demande, activez <strong className="text-ink">Autoriser les scripts utilisateur</strong>{" "}
+            dans les détails de l&apos;extension.
+          </li>
+          <li>
+            Cliquez sur <strong className="text-ink">Installer le script</strong> ci-dessous, puis sur Installer
+            dans Tampermonkey.
+          </li>
+        </ol>
+      </details>
+
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <a href={COMPANION_SCRIPT_PATH} target="_blank" rel="noopener" className={primaryButtonClass}>
+          <Download className="size-4" aria-hidden="true" />
+          Installer le script
+        </a>
+      </div>
+      <p className="mt-3 text-xs leading-relaxed text-muted">
+        Le script agit seulement dans votre navigateur, avec votre session BnF : il remplit la recherche
+        d&apos;Europresse et ouvre l&apos;article s&apos;il n&apos;y a qu&apos;un résultat, ou celui du bon journal.
+        Sinon, la liste des résultats s&apos;affiche. Le titre reste copié dans le presse-papiers en secours.
+      </p>
+    </Section>
+  );
+}
+
 function AboutSection() {
   return (
     <Section title="À propos">
@@ -573,7 +661,8 @@ function AboutSection() {
           : l&apos;accès repose sur votre propre session, ouverte avec votre carte de lecteur.
         </p>
         <p>
-          Aucun identifiant n&apos;est demandé ni stocké, et aucun contenu n&apos;est extrait d&apos;Europresse.
+          Aucun identifiant n&apos;est demandé ni stocké, et le serveur de l&apos;application n&apos;interroge
+          jamais Europresse. Le script compagnon facultatif agit uniquement dans votre navigateur.
         </p>
       </div>
     </Section>

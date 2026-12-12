@@ -26,6 +26,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Script compagnon (Userscripts, Tampermonkey) : encodage explicite,
+        // et revalidation pour que les mises à jour soient vues rapidement.
+        source: "/presse-bnf-europresse.user.js",
+        headers: [
+          { key: "Content-Type", value: "text/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache" },
+        ],
+      },
+      {
         source: "/manifest.json",
         headers: [
           { key: "Content-Type", value: "application/manifest+json; charset=utf-8" },

@@ -1,6 +1,6 @@
 # Presse BnF
 
-Progressive Web App minimaliste qui agrège les flux RSS publics de la presse française et ouvre chaque article **via le portail de la BnF** : directement au travers du proxy EZproxy, ou dans **Europresse** (le titre est copié pour être collé dans la recherche).
+Progressive Web App minimaliste qui agrège les flux RSS publics de la presse française et ouvre chaque article **via le portail de la BnF** : directement au travers du proxy EZproxy, ou dans **Europresse**. Avec le script compagnon facultatif, la recherche du titre est lancée et l'article ouvert automatiquement.
 
 - Next.js 16 (App Router), TypeScript, Tailwind CSS 4, `rss-parser`, `lucide-react`
 - Aucune base de données, aucune variable d'environnement, aucune API d'IA
@@ -9,17 +9,18 @@ Progressive Web App minimaliste qui agrège les flux RSS publics de la presse fr
 
 ## Principe et cadre d'utilisation
 
-L'application **ne fait aucun web scraping d'Europresse et ne contourne aucune authentification**.
+Le serveur de l'application **n'interroge jamais Europresse et ne contourne aucune authentification**.
 
 1. Le serveur récupère uniquement des **flux RSS publics** (`POST /api/feeds`).
 2. Pour lire un article, le navigateur de l'utilisateur est redirigé vers les **adresses officielles du proxy de la BnF** (`bnf.idm.oclc.org`). L'accès repose sur la session ouverte par l'utilisateur avec sa propre carte de lecteur. L'application ne demande et ne stocke aucun identifiant.
+3. Facultatif : le **script compagnon**, installé par l'utilisateur dans son navigateur, remplit la recherche d'Europresse et ouvre l'article, dans ce navigateur et avec cette session uniquement (voir [Ouverture automatique](#ouverture-automatique-dans-europresse)).
 
 Deux modes d'accès, réglables pour chaque journal :
 
 | Mode | Journaux par défaut | Effet du bouton principal |
 | --- | --- | --- |
 | `ezproxy_direct` (« Lire via BnF ») | Mediapart, Arrêt sur images | Ouvre `https://bnf.idm.oclc.org/login?url=<article encodé>` dans un nouvel onglet |
-| `europresse` (« Ouvrir dans Europresse ») | Le Monde, Les Échos, Le Figaro, Libération, Courrier international, Ouest-France, Le Télégramme | Copie le titre nettoyé dans le presse-papiers, affiche « Titre copié : collez-le dans la recherche Europresse », marque l'article comme lu et ouvre Europresse au travers du proxy de la BnF (`https://nouveau-europresse-com.bnf.idm.oclc.org/Search/Reading`) |
+| `europresse` (« Ouvrir dans Europresse ») | Le Monde, Les Échos, Le Figaro, Libération, Courrier international, Ouest-France, Le Télégramme | Copie le titre nettoyé dans le presse-papiers, marque l'article comme lu et ouvre Europresse au travers du proxy de la BnF (`https://nouveau-europresse-com.bnf.idm.oclc.org/Search/Reading`). Sans script compagnon, affiche « Titre copié : collez-le dans la recherche Europresse » ; avec, la recherche et l'ouverture de l'article sont automatiques |
 
 Le titre copié est nettoyé pour maximiser les résultats dans Europresse : suppression des suffixes de média (` - Le Monde`, ` | Les Échos`…), des rubriques en tête (`VIDÉO.`, `INFO LE FIGARO -`…), des guillemets et des espaces superflus.
 
@@ -90,6 +91,8 @@ Les articles s'ouvrent dans des onglets de Chrome, avec la session BnF que vous 
 2. Touchez le bouton **Partager** (dans la barre d'adresse ou dans le menu **⋯**).
 3. Choisissez **Sur l'écran d'accueil**, puis **Ajouter**.
 
+L'ouverture automatique des articles Europresse n'est pas possible dans Chrome sur iPhone, qui n'accepte pas les extensions : utilisez Safari (voir [Ouverture automatique](#ouverture-automatique-dans-europresse)).
+
 ### iPhone ou iPad avec Safari
 
 1. Ouvrez l'adresse de l'application dans **Safari**.
@@ -99,6 +102,37 @@ Les articles s'ouvrent dans des onglets de Chrome, avec la session BnF que vous 
 ### Android (Chrome)
 
 Menu **⋮**, puis **Installer l'application** (ou **Ajouter à l'écran d'accueil**).
+
+## Ouverture automatique dans Europresse
+
+Le script compagnon [`public/presse-bnf-europresse.user.js`](public/presse-bnf-europresse.user.js), servi à l'adresse `/presse-bnf-europresse.user.js`, évite de coller le titre. Après installation, « Ouvrir dans Europresse » ouvre directement l'article.
+
+**Fonctionnement**
+
+1. L'application ajoute à l'adresse Europresse un fragment `#presse-bnf-q=<titre>&presse-bnf-s=<journal>`. Un fragment n'est jamais transmis aux serveurs (ni à la BnF, ni à Europresse). Le script note aussi la demande dans son propre stockage, au cas où une page de connexion BnF ferait perdre le fragment. Les demandes expirent après 10 minutes.
+2. Sur Europresse, le script remplit le champ de recherche avec `TIT_HEAD=<mots du titre>` (recherche dans les titres, toutes archives) et soumet le formulaire.
+3. Sur les résultats :
+   - un seul résultat : l'article s'ouvre ;
+   - plusieurs résultats : l'article du bon journal et du bon titre s'ouvre, s'il se distingue ; sinon, la liste reste affichée ;
+   - aucun résultat : une seconde recherche est faite dans le texte (`TEXT=`).
+4. Si la session Europresse a expiré (`ErrorCode=4000112`), le script passe par l'entrée officielle de la BnF (`https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/access/ip/default.aspx?un=D000067U_1`), puis relance la recherche.
+
+Le script n'agit que sur une demande venue de l'application : une navigation manuelle dans Europresse n'est pas modifiée. Les repères de page utilisés (`Keywords`, `NativeQuery`, `DateFilter_DateRange`, `resultOperations-count`, `docList-links`) sont ceux de l'extension libre [Ophirofox](https://github.com/lovasoa/ophirofox) ; si Europresse change ses pages, le script s'arrête simplement et la liste ou la page de recherche reste affichée.
+
+**Installation sur iPhone ou iPad (Safari)**
+
+1. Installez l'application gratuite **Userscripts** depuis l'App Store, ouvrez-la une fois et acceptez le dossier proposé.
+2. Dans **Réglages → Apps → Safari → Extensions**, activez Userscripts et autorisez-la sur tous les sites web.
+3. Dans Safari, ouvrez `https://presse-bnf.vercel.app/presse-bnf-europresse.user.js` (ou **Réglages → Ouverture automatique → Installer le script**), puis, dans le menu des extensions à gauche de l'adresse, touchez Userscripts et installez le script.
+4. Utilisez Presse BnF dans un **onglet Safari**. Les extensions ne fonctionnent ni dans Chrome sur iPhone, ni dans une app ajoutée à l'écran d'accueil.
+
+**Installation sur ordinateur (Chrome ou Edge)**
+
+1. Installez l'extension **Tampermonkey**.
+2. Si Chrome le demande, activez **Autoriser les scripts utilisateur** dans les détails de l'extension.
+3. Ouvrez l'adresse du script, puis cliquez sur **Installer** dans Tampermonkey.
+
+Le panneau **Réglages → Ouverture automatique** indique si le script est détecté dans le navigateur.
 
 ## Utilisation
 
@@ -208,8 +242,10 @@ lib/
   config.ts               Modèle de configuration, validation, export et import
   config-store.ts         Magasin localStorage (useSyncExternalStore)
   articles-store.ts       Articles reçus et cache local
+  companion.ts            Détection du script compagnon
   text.ts, format.ts, clipboard.ts, use-now.ts, types.ts
 public/
+  presse-bnf-europresse.user.js  Script compagnon (ouverture automatique dans Europresse)
   manifest.json           Manifeste PWA (display: standalone)
   sw.js                   Service Worker léger
   icons/                  Icônes SVG et PNG (any, maskable, apple-touch-icon)
@@ -221,6 +257,7 @@ scripts/
 
 - Certains sites de presse filtrent les requêtes venant d'hébergeurs cloud. Le flux concerné est alors signalé comme « momentanément indisponible ».
 - Les flux par défaut ont été choisis parce qu'ils répondent depuis Vercel (région `cdg1`). Le flux « Une » des Échos et le flux général du Télégramme refusent ces requêtes : l'application utilise donc le flux Économie des Échos et le flux Bretagne du Télégramme. Vous pouvez ajouter d'autres rubriques dans les réglages, après les avoir testées avec `/api/health?url=…`.
-- L'application ne transmet aucune requête à Europresse : le titre est copié dans le presse-papiers, et il reste à le coller dans la recherche.
+- Le serveur de l'application ne transmet aucune requête à Europresse. Sans script compagnon, le titre est copié dans le presse-papiers et il reste à le coller dans la recherche.
+- Le script compagnon a été vérifié sur une reproduction des pages d'Europresse, construite avec les repères d'Ophirofox. Si une page réelle diffère, le script n'agit pas : la recherche ou la liste des résultats reste affichée, et le titre est dans le presse-papiers.
 - Si Europresse affiche sa propre page de connexion, la session Europresse n'est pas encore ouverte par la BnF : ouvrez une fois Europresse depuis la page des ressources à distance du site de la BnF, puis revenez dans l'application.
 - Les adresses du proxy (`bnf.idm.oclc.org`) peuvent évoluer. Elles se modifient dans **Réglages → Portail BnF**.

@@ -12,6 +12,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Script compagnon exécuté dans les pages d'Europresse (Userscripts, Tampermonkey),
+    // hors de l'application Next.js.
+    "public/*.user.js",
   ]),
 ]);
 
