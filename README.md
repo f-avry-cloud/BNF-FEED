@@ -117,7 +117,9 @@ Le script compagnon [`public/presse-bnf-europresse.user.js`](public/presse-bnf-e
    4. les mots principaux du titre, dans le texte (`TEXT=`).
 3. Sur les résultats :
    - un seul résultat : l'article s'ouvre ;
-   - plusieurs résultats : l'article du bon journal et du bon titre s'ouvre, s'il se distingue ; sinon, la liste reste affichée avec un bandeau ;
+   - plusieurs résultats, dont un seul du journal de l'article : celui-ci s'ouvre ;
+   - plusieurs articles de ce journal : le premier s'ouvre s'ils portent le même titre (éditions papier et web), ou celui dont le titre est nettement le plus proche ; sinon, la liste est filtrée sur ce journal, avec un bouton « Afficher tous les résultats » ;
+   - aucun article de ce journal parmi plusieurs résultats : rien ne s'ouvre, la liste reste affichée avec un bandeau ;
    - aucun résultat après toutes les recherches : un bandeau « Presse BnF » indique les recherches essayées et, pour un article de moins de 24 h, qu'Europresse l'ajoute souvent avec plusieurs heures de décalage.
 4. Si la session Europresse a expiré (`ErrorCode=4000112`), le script passe par l'entrée officielle de la BnF (`https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/access/ip/default.aspx?un=D000067U_1`), puis relance la recherche.
 

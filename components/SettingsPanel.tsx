@@ -644,8 +644,9 @@ function AutoOpenSection() {
       </div>
       <p className="mt-3 text-xs leading-relaxed text-muted">
         Le script agit seulement dans votre navigateur, avec votre session BnF : il remplit la recherche
-        d&apos;Europresse et ouvre l&apos;article s&apos;il n&apos;y a qu&apos;un résultat, ou celui du bon journal.
-        Sinon, la liste des résultats s&apos;affiche. Le titre reste copié dans le presse-papiers en secours.
+        d&apos;Europresse et ouvre l&apos;article s&apos;il n&apos;y a qu&apos;un résultat, ou celui du journal d&apos;origine.
+        Sinon, la liste des résultats s&apos;affiche, filtrée sur ce journal s&apos;il en compte plusieurs. Le titre
+        reste copié dans le presse-papiers en secours.
       </p>
     </Section>
   );

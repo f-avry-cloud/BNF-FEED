@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.1.0
+// @version      1.2.0
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF) et ouvre l'article dès qu'il est identifié.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
@@ -37,10 +37,14 @@
  *      c. les 4 mots les plus distinctifs du titre, dans les titres (le
  *         moteur d'Europresse exige chacun des mots demandés) ;
  *      d. les mots principaux du titre, dans le texte (TEXT=).
- * 3. Sur les résultats, il ouvre l'article s'il est seul, ou celui du bon
- *    journal et du bon titre s'il se distingue. Sinon, la liste reste
- *    affichée. Un bandeau explique ce qui a été cherché quand rien n'est
- *    trouvé.
+ * 3. Sur les résultats :
+ *      - un seul résultat : il s'ouvre ;
+ *      - un seul article du journal d'origine : il s'ouvre ;
+ *      - plusieurs articles de ce journal : le premier s'ouvre s'ils portent
+ *        le même titre, ou celui dont le titre est nettement le plus proche ;
+ *        sinon la liste est filtrée sur ce journal ;
+ *      - aucun article de ce journal : la liste reste affichée.
+ *    Un bandeau explique ce qui a été cherché quand rien n'est trouvé.
  *
  * Tout se passe dans votre navigateur, avec votre propre session BnF.
  * Aucune donnée n'est envoyée ailleurs. Les repères de la page Europresse
@@ -52,7 +56,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.1.0";
+  var VERSION = "1.2.0";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
@@ -294,7 +298,7 @@
   }
 
   /** Bandeau d'information de Presse BnF, en haut de la page Europresse. */
-  function showBanner(title, lines) {
+  function showBanner(title, lines, action) {
     var old = document.getElementById("presse-bnf-banner");
     if (old) old.remove();
     var banner = document.createElement("div");
@@ -313,6 +317,18 @@
       p.textContent = line.text;
       banner.appendChild(p);
     });
+    if (action) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.textContent = action.label;
+      button.style.cssText =
+        "margin-top:8px;background:#faf9f6;color:#121212;border:0;border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer";
+      button.addEventListener("click", function () {
+        action.run();
+        banner.remove();
+      });
+      banner.appendChild(button);
+    }
     var close = document.createElement("button");
     close.type = "button";
     close.textContent = "×";
@@ -439,38 +455,119 @@
     });
   }
 
-  /** Conteneur d'un résultat : le plus grand ancêtre qui ne contient que ce lien. */
+  /** Conteneur d'un résultat : le plus grand ancêtre qui ne mène qu'à ce document. */
   function resultItem(link) {
+    var href = link.getAttribute("href");
     var element = link;
-    while (element.parentElement && element.parentElement.querySelectorAll("a.docList-links").length === 1) {
+    while (element.parentElement) {
+      var others = Array.prototype.some.call(element.parentElement.querySelectorAll("a.docList-links"), function (other) {
+        return other.getAttribute("href") !== href;
+      });
+      if (others) break;
       element = element.parentElement;
     }
     return element;
   }
 
-  /** Parmi plusieurs résultats, retient celui du bon journal et du bon titre, s'il se distingue. */
-  function pickResult(links, pending) {
-    var source = normalize(pending.source);
-    var title = normalize(pending.query);
-    var best = null;
-    var bestScore = 0;
-    var tie = false;
+  /** Un résultat par document : { link, item }. */
+  function resultEntries(links) {
+    var seen = [];
+    var entries = [];
     links.forEach(function (link) {
-      var itemText = normalize(textOf(resultItem(link)));
-      var linkText = normalize(textOf(link));
-      var score = 0;
-      if (source && (" " + itemText + " ").indexOf(" " + source + " ") !== -1) score += 2;
-      if (linkText === title) score += 3;
-      else if (title && linkText.indexOf(title) !== -1) score += 1;
-      if (score > bestScore) {
-        best = link;
-        bestScore = score;
-        tie = false;
-      } else if (score === bestScore) {
-        tie = true;
-      }
+      var item = resultItem(link);
+      if (seen.indexOf(item) !== -1) return;
+      seen.push(item);
+      entries.push({ link: link, item: item });
     });
-    return bestScore >= 2 && !tie ? best : null;
+    return entries;
+  }
+
+  /** Le résultat vient-il du journal de l'article ? */
+  function fromSource(entry, source) {
+    var wanted = normalize(source);
+    if (!wanted) return false;
+    var named = entry.item.querySelector(".source-name, [class*='source-name'], [class*='sourceName'], [class*='SourceName']");
+    var text = " " + normalize(named ? textOf(named) : textOf(entry.item)) + " ";
+    if (text.indexOf(" " + wanted + " ") !== -1) return true;
+    // « Le Télégramme » / « Télégramme (Le) », « Les Échos » / « Echos » : sans l'article.
+    var bare = wanted.replace(/^(le|la|les|l) /, "");
+    return bare !== wanted && bare.length >= 4 && text.indexOf(" " + bare + " ") !== -1;
+  }
+
+  function wordSet(text) {
+    return normalize(text)
+      .split(" ")
+      .filter(function (word) {
+        return word.length >= 3;
+      });
+  }
+
+  /** Proximité de deux titres, de 0 à 1. */
+  function similarity(a, b) {
+    if (normalize(a) === normalize(b)) return 1;
+    var wordsA = wordSet(a);
+    var wordsB = wordSet(b);
+    if (!wordsA.length || !wordsB.length) return 0;
+    var common = wordsA.filter(function (word) {
+      return wordsB.indexOf(word) !== -1;
+    }).length;
+    return common / (wordsA.length + wordsB.length - common);
+  }
+
+  /**
+   * Parmi plusieurs résultats, celui à ouvrir : le premier s'ils portent tous
+   * le même titre (éditions papier et web), sinon celui dont le titre est
+   * nettement le plus proche. null si aucun ne se distingue.
+   */
+  function bestByTitle(entries, title) {
+    var titles = entries.map(function (entry) {
+      return textOf(entry.link);
+    });
+    var same = titles.every(function (text) {
+      return normalize(text) === normalize(titles[0]);
+    });
+    if (same) return entries[0];
+    var scored = entries
+      .map(function (entry, index) {
+        return { entry: entry, score: similarity(titles[index], title) };
+      })
+      .sort(function (a, b) {
+        return b.score - a.score;
+      });
+    if (scored[0].score >= 0.5 && scored[0].score > scored[1].score) return scored[0].entry;
+    return null;
+  }
+
+  /** Décide quoi faire de plusieurs résultats. */
+  function chooseAmong(entries, pending) {
+    if (!normalize(pending.source)) {
+      var best = bestByTitle(entries, pending.query);
+      return best ? { open: best } : { list: true };
+    }
+    var fromMedia = entries.filter(function (entry) {
+      return fromSource(entry, pending.source);
+    });
+    if (fromMedia.length === 1) return { open: fromMedia[0] };
+    if (!fromMedia.length) return { list: true, noMedia: true };
+    var chosen = bestByTitle(fromMedia, pending.query);
+    return chosen ? { open: chosen } : { filter: fromMedia };
+  }
+
+  /** Masque les résultats des autres journaux ; renvoie de quoi les réafficher. */
+  function filterResults(entries, keep) {
+    var hidden = entries.filter(function (entry) {
+      return keep.indexOf(entry) === -1;
+    });
+    hidden.forEach(function (entry) {
+      entry.item.setAttribute("data-presse-bnf-masque", "");
+      entry.item.style.display = "none";
+    });
+    return function () {
+      hidden.forEach(function (entry) {
+        entry.item.removeAttribute("data-presse-bnf-masque");
+        entry.item.style.display = "";
+      });
+    };
   }
 
   function readCount() {
@@ -520,13 +617,28 @@
         var found = document.querySelectorAll("a.docList-links");
         return found.length ? found : null;
       }).then(function (found) {
-        var list = found ? Array.prototype.slice.call(found) : [];
-        var target = list.length === 1 || count === 1 ? list[0] : pickResult(list, pending);
+        var entries = resultEntries(found ? Array.prototype.slice.call(found) : []);
         return storageDelete().then(function () {
-          if (target) {
-            target.click();
-          } else if (list.length) {
-            showBanner(list.length + " résultats", [{ text: "Plusieurs articles correspondent : choisissez dans la liste." }]);
+          if (!entries.length) return;
+          if (entries.length === 1 || count === 1) {
+            entries[0].link.click();
+            return;
+          }
+          var media = "« " + pending.source + " »";
+          var decision = chooseAmong(entries, pending);
+          if (decision.open) {
+            decision.open.link.click();
+          } else if (decision.filter) {
+            var showAll = filterResults(entries, decision.filter);
+            showBanner(decision.filter.length + " articles de " + media, [
+              { text: "Les résultats des autres journaux sont masqués : choisissez dans la liste." },
+            ], { label: "Afficher tous les résultats", run: showAll });
+          } else if (decision.noMedia) {
+            showBanner("aucun article de " + media + " parmi les résultats", [
+              { text: entries.length + " articles d'autres journaux : la liste reste affichée." },
+            ]);
+          } else {
+            showBanner(entries.length + " résultats", [{ text: "Plusieurs articles correspondent : choisissez dans la liste." }]);
           }
         });
       });
