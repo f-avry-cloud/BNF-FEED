@@ -9,7 +9,15 @@ import {
   isValidPortalUrl,
 } from "@/lib/bnf-resolver";
 import { COMPANION_SCRIPT_PATH, useCompanionVersion } from "@/lib/companion";
-import { exportFileName, isHttpUrl, parseImportedConfig, serializeConfigForExport, type AppConfig } from "@/lib/config";
+import {
+  EUROPRESSE_DELAYS,
+  exportFileName,
+  isHttpUrl,
+  parseImportedConfig,
+  serializeConfigForExport,
+  type AppConfig,
+  type EuropresseDelay,
+} from "@/lib/config";
 import {
   addFeed,
   clearReadHistory,
@@ -17,6 +25,7 @@ import {
   removeFeed,
   replaceConfig,
   restoreDefaultFeeds,
+  setEuropresseDelay,
   updateFeed,
   updatePortal,
 } from "@/lib/config-store";
@@ -96,6 +105,7 @@ export function SettingsPanel({ open, onClose, config, unreadIds, onNotify }: Se
               onNotify={onNotify}
             />
             <AutoOpenSection />
+            <RecentSection delayHours={config.europresseDelayHours} />
             <ReadingSection
               unreadIds={unreadIds}
               readCount={Object.keys(config.readArticles).length}
@@ -559,6 +569,48 @@ function BackupSection({ config, onNotify }: { config: AppConfig; onNotify: Sett
           onChange={(event) => void handleImport(event.target.files?.[0])}
         />
       </div>
+    </Section>
+  );
+}
+
+/* ----------------------------- Articles récents ---------------------------- */
+
+const DELAY_LABELS: Record<EuropresseDelay, string> = { 0: "Tout afficher", 6: "6 h", 12: "12 h", 24: "24 h" };
+
+function RecentSection({ delayHours }: { delayHours: EuropresseDelay }) {
+  const formId = useId();
+  return (
+    <Section
+      title="Articles récents"
+      description="Europresse reprend surtout les éditions imprimées : un article publié sur le site du journal y arrive souvent plusieurs heures plus tard, parfois le lendemain, et certains articles réservés au web n'y arrivent jamais."
+    >
+      <fieldset>
+        <legend className="mb-2 text-sm font-medium">Masquer les articles Europresse publiés depuis moins de</legend>
+        <div className="grid grid-cols-4 gap-2">
+          {EUROPRESSE_DELAYS.map((value) => (
+            <label
+              key={value}
+              className={`flex cursor-pointer items-center justify-center rounded-md border px-2 py-2 text-center text-sm transition-colors ${
+                delayHours === value ? "border-ink bg-ink text-paper" : "border-line bg-surface hover:border-ink/40"
+              }`}
+            >
+              <input
+                type="radio"
+                name={`${formId}-delay`}
+                value={value}
+                checked={delayHours === value}
+                onChange={() => setEuropresseDelay(value)}
+                className="sr-only"
+              />
+              {DELAY_LABELS[value]}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <p className="mt-3 text-xs leading-relaxed text-muted">
+        Les journaux en accès direct (Mediapart, Arrêt sur images) ne sont pas concernés. Les favoris restent
+        toujours visibles.
+      </p>
     </Section>
   );
 }

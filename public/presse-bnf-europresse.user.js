@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.2.0
+// @version      1.3.0
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF) et ouvre l'article dès qu'il est identifié.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
@@ -30,7 +30,8 @@
  *    note aussi la demande dans son propre stockage, pour le cas où une page
  *    de connexion BnF ferait perdre le fragment.
  * 2. Sur Europresse, le script lance des recherches de plus en plus larges,
- *    jusqu'à obtenir un résultat :
+ *    limitées à la période de parution de l'article (3 jours pour un article
+ *    du jour, 1 an si sa date est inconnue), jusqu'à obtenir un résultat :
  *      a. tous les mots du titre, dans les titres (TIT_HEAD=) ;
  *      b. les mots de l'adresse de l'article, dans les titres (méthode
  *         d'Ophirofox : le titre d'origine y figure souvent) ;
@@ -44,6 +45,9 @@
  *        le même titre, ou celui dont le titre est nettement le plus proche ;
  *        sinon la liste est filtrée sur ce journal ;
  *      - aucun article de ce journal : la liste reste affichée.
+ *    Un résultat isolé ne s'ouvre que s'il vient du bon journal, d'une
+ *    recherche par le titre complet ou l'adresse, ou si son titre est
+ *    proche. Les résultats datés bien avant l'article sont écartés.
  *    Un bandeau explique ce qui a été cherché quand rien n'est trouvé.
  *
  * Tout se passe dans votre navigateur, avec votre propre session BnF.
@@ -56,7 +60,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.2.0";
+  var VERSION = "1.3.0";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
@@ -73,7 +77,9 @@
     "/search/express",
   ];
   var STOPWORDS = { d: 1, l: 1, et: 1, ou: 1, sauf: 1, sans: 1, or: 1, par: 1 };
-  var ALL_ARCHIVES = "9"; // DateFilter_DateRange : « Dans toutes les archives »
+  // Valeurs de DateFilter_DateRange (repères d'Ophirofox).
+  var RANGES = { threeDays: "11", week: "3", month: "4", threeMonths: "5", sixMonths: "6", year: "7", twoYears: "8" };
+  var DAY_MS = 24 * 3600 * 1000;
 
   /* ------------------------------- Stockage ------------------------------- */
 
@@ -292,6 +298,45 @@
     return parts.join(" ");
   }
 
+  /** Période de recherche couvrant la parution de l'article, avec une marge. */
+  function dateRangeFor(published) {
+    var time = Date.parse(published || "");
+    if (isNaN(time)) return RANGES.year;
+    var days = (Date.now() - time) / DAY_MS;
+    if (days <= 1.5) return RANGES.threeDays;
+    if (days <= 4) return RANGES.week;
+    if (days <= 20) return RANGES.month;
+    if (days <= 75) return RANGES.threeMonths;
+    if (days <= 160) return RANGES.sixMonths;
+    if (days <= 330) return RANGES.year;
+    return RANGES.twoYears;
+  }
+
+  var MONTHS = {
+    janvier: 0, fevrier: 1, mars: 2, avril: 3, mai: 4, juin: 5,
+    juillet: 6, aout: 7, septembre: 8, octobre: 9, novembre: 10, decembre: 11,
+  };
+  var DATE_PATTERN = /\b(\d{1,2})(?:er)? (janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre) (\d{4})\b/;
+
+  /** Date affichée d'un résultat (« vendredi 12 décembre 2026 »), ou null. */
+  function resultDate(entry) {
+    var holder = entry.item.querySelector("time, [class*='date'], [class*='Date']");
+    var texts = holder ? [textOf(holder), textOf(entry.item)] : [textOf(entry.item)];
+    for (var i = 0; i < texts.length; i++) {
+      var match = DATE_PATTERN.exec(normalize(texts[i]));
+      if (match) return new Date(Number(match[3]), MONTHS[match[2]], Number(match[1])).getTime();
+    }
+    return null;
+  }
+
+  /** Le résultat est-il de la même période que l'article ? (inconnu : oui) */
+  function plausibleDate(entry, published) {
+    var time = Date.parse(published || "");
+    var date = resultDate(entry);
+    if (isNaN(time) || date === null) return true;
+    return date >= time - 3 * DAY_MS && date <= time + 3 * DAY_MS;
+  }
+
   function hoursSince(iso) {
     var time = Date.parse(iso || "");
     return isNaN(time) ? null : (Date.now() - time) / 3600000;
@@ -411,7 +456,7 @@
   }
 
   /** Remplit le champ de recherche de la page et lance la recherche. */
-  function submitQuery(query) {
+  function submitQuery(query, range) {
     var fields = ["Keywords", "NativeQuery"]
       .map(function (id) {
         return document.getElementById(id);
@@ -421,8 +466,8 @@
     fields.forEach(function (field) {
       field.value = query;
     });
-    var range = document.getElementById("DateFilter_DateRange");
-    if (range) range.value = ALL_ARCHIVES;
+    var select = document.getElementById("DateFilter_DateRange");
+    if (select && select.querySelector('option[value="' + range + '"]')) select.value = range;
     var form = fields[0].form;
     if (form) {
       form.submit();
@@ -450,7 +495,7 @@
       }
       pending.stage = "results";
       return savePending(pending).then(function () {
-        if (!submitQuery(query)) return storageDelete();
+        if (!submitQuery(query, dateRangeFor(pending.published))) return storageDelete();
       });
     });
   }
@@ -538,6 +583,18 @@
     return null;
   }
 
+  /** Recherche précise : titre complet ou mots de l'adresse de l'article. */
+  function preciseQuery(pending) {
+    var query = pending.queries[pending.attempt];
+    return pending.attempt === 0 || (Boolean(pending.url) && query === "TIT_HEAD=" + slugKeywords(pending.url));
+  }
+
+  /** Un résultat isolé peut-il s'ouvrir sans vérification ? */
+  function trustSingle(entry, pending) {
+    if (!normalize(pending.source) || fromSource(entry, pending.source) || preciseQuery(pending)) return true;
+    return similarity(textOf(entry.link), pending.query) >= 0.5;
+  }
+
   /** Décide quoi faire de plusieurs résultats. */
   function chooseAmong(entries, pending) {
     if (!normalize(pending.source)) {
@@ -591,37 +648,35 @@
         return storageDelete();
       }
 
-      if (count === 0 || (count === null && !links.length)) {
-        if (pending.attempt + 1 < pending.queries.length) {
-          pending.attempt += 1;
-          return savePending(pending).then(function () {
-            if (!submitQuery(pending.queries[pending.attempt])) return storageDelete();
-          });
-        }
-        var lines = [];
-        var age = hoursSince(pending.published);
-        if (age !== null && age < 24) {
-          var label = age < 1 ? "il y a moins d'une heure" : "il y a " + Math.round(age) + " h";
-          lines.push({
-            text: "Article publié " + label + " : Europresse l'ajoute souvent avec plusieurs heures de décalage. Réessayez plus tard.",
-          });
-        } else {
-          lines.push({ text: "Cet article n'est peut-être pas repris par Europresse, ou sous un autre titre." });
-        }
-        lines.push({ text: "Recherches essayées :" });
-        showBanner("article introuvable dans Europresse", lines.concat(triedLines(pending)));
-        return storageDelete();
-      }
+      if (count === 0 || (count === null && !links.length)) return noResult(pending);
 
       return waitFor(function () {
         var found = document.querySelectorAll("a.docList-links");
         return found.length ? found : null;
       }).then(function (found) {
-        var entries = resultEntries(found ? Array.prototype.slice.call(found) : []);
+        var all = resultEntries(found ? Array.prototype.slice.call(found) : []);
+        var entries = all.filter(function (entry) {
+          return plausibleDate(entry, pending.published);
+        });
+        if (all.length && !entries.length) {
+          // Seulement des articles d'une autre époque, au titre voisin : on cherche autrement.
+          pending.sawOld = true;
+          return noResult(pending);
+        }
         return storageDelete().then(function () {
           if (!entries.length) return;
-          if (entries.length === 1 || count === 1) {
-            entries[0].link.click();
+          if (entries.length === 1 || (count === 1 && all.length === 1)) {
+            var only = entries[0];
+            if (trustSingle(only, pending)) {
+              only.link.click();
+            } else {
+              showBanner("un seul résultat, à vérifier", [
+                {
+                  text:
+                    "Il ne vient pas de « " + pending.source + " » et son titre diffère : il ne s'ouvre pas automatiquement.",
+                },
+              ]);
+            }
             return;
           }
           var media = "« " + pending.source + " »";
@@ -643,6 +698,30 @@
         });
       });
     });
+  }
+
+  /** Aucun résultat utile : recherche suivante, ou bandeau d'explication. */
+  function noResult(pending) {
+    if (pending.attempt + 1 < pending.queries.length) {
+      pending.attempt += 1;
+      return savePending(pending).then(function () {
+        if (!submitQuery(pending.queries[pending.attempt], dateRangeFor(pending.published))) return storageDelete();
+      });
+    }
+    var lines = [];
+    var age = hoursSince(pending.published);
+    if (age !== null && age < 24) {
+      var label = age < 1 ? "il y a moins d'une heure" : "il y a " + Math.round(age) + " h";
+      lines.push({
+        text: "Article publié " + label + " : Europresse l'ajoute souvent avec plusieurs heures de décalage. Réessayez plus tard.",
+      });
+    } else {
+      lines.push({ text: "Cet article n'est peut-être pas repris par Europresse, ou sous un autre titre." });
+    }
+    if (pending.sawOld) lines.push({ text: "Des articles plus anciens au titre voisin ont été écartés." });
+    lines.push({ text: "Recherches essayées :" });
+    showBanner("article introuvable dans Europresse", lines.concat(triedLines(pending)));
+    return storageDelete();
   }
 
   function onEuropresse(isProxyLogin) {

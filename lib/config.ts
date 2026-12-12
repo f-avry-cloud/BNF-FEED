@@ -21,6 +21,16 @@ import {
 
 export const CONFIG_STORAGE_KEY = "presse-bnf:config";
 export const CONFIG_VERSION = 1;
+
+/**
+ * Délais proposés (en heures) avant d'afficher un article à ouvrir dans
+ * Europresse : la base reprend surtout les éditions imprimées, avec plusieurs
+ * heures de décalage sur le site du journal.
+ */
+export const EUROPRESSE_DELAYS = [0, 6, 12, 24] as const;
+export type EuropresseDelay = (typeof EUROPRESSE_DELAYS)[number];
+/** En deçà de cet âge, un article Europresse porte un repère « récent ». */
+export const RECENT_HINT_HOURS = 12;
 export const EXPORT_APP_ID = "presse-bnf";
 
 /** Les marques « lu » plus anciennes sont oubliées (les flux ne remontent pas si loin). */
@@ -36,6 +46,8 @@ export interface AppConfig {
   europresseUrl: string;
   /** Préfixe EZproxy pour l'accès direct. */
   ezproxyPrefix: string;
+  /** Masque les articles Europresse plus récents que ce délai (heures, 0 = tout afficher). */
+  europresseDelayHours: EuropresseDelay;
   /** Articles lus : identifiant → date de lecture (ms). */
   readArticles: Record<string, number>;
   /** Favoris : identifiant → copie de l'article. */
@@ -48,6 +60,7 @@ export function createDefaultConfig(): AppConfig {
     feeds: getDefaultFeeds(),
     europresseUrl: DEFAULT_EUROPRESSE_URL,
     ezproxyPrefix: DEFAULT_EZPROXY_PREFIX,
+    europresseDelayHours: 0,
     readArticles: {},
     favorites: {},
   };
@@ -189,6 +202,21 @@ function sanitizeFavorites(value: unknown): Record<string, Article> {
   return favorites;
 }
 
+function asEuropresseDelay(value: unknown): EuropresseDelay {
+  return EUROPRESSE_DELAYS.find((delay) => delay === value) ?? 0;
+}
+
+/** L'article est-il trop récent pour être affiché, compte tenu du délai choisi ? */
+export function isTooRecentForEuropresse(
+  article: Pick<Article, "accessType" | "publishedAt">,
+  delayHours: number,
+  now: number,
+): boolean {
+  if (!delayHours || !now || article.accessType !== "europresse" || !article.publishedAt) return false;
+  const published = Date.parse(article.publishedAt);
+  return !Number.isNaN(published) && now - published < delayHours * 3600_000;
+}
+
 /** Valide et complète une configuration de provenance quelconque. */
 export function sanitizeConfig(value: unknown, now = Date.now()): AppConfig {
   if (!isRecord(value)) return createDefaultConfig();
@@ -202,6 +230,7 @@ export function sanitizeConfig(value: unknown, now = Date.now()): AppConfig {
         ? europresseUrl
         : DEFAULT_EUROPRESSE_URL,
     ezproxyPrefix: isValidPortalUrl(ezproxyPrefix) ? ezproxyPrefix : DEFAULT_EZPROXY_PREFIX,
+    europresseDelayHours: asEuropresseDelay(value.europresseDelayHours),
     readArticles: sanitizeReadArticles(value.readArticles, now),
     favorites: sanitizeFavorites(value.favorites),
   };

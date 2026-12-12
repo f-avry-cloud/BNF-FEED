@@ -1,12 +1,13 @@
 "use client";
 
-import { ChevronDown, Newspaper, Settings2, TriangleAlert, WifiOff } from "lucide-react";
+import { ChevronDown, Clock, Newspaper, Settings2, TriangleAlert, WifiOff } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { getArticlesAge, refreshArticles, useArticlesState } from "@/lib/articles-store";
 import type { ArticleAction } from "@/lib/bnf-resolver";
 import { copyText } from "@/lib/clipboard";
 import { getCompanionVersion } from "@/lib/companion";
+import { isTooRecentForEuropresse } from "@/lib/config";
 import { setArticleRead, toggleFavorite, useConfig } from "@/lib/config-store";
 import { formatHeaderDate, formatRelativeTime, plural } from "@/lib/format";
 import { normalizeForSearch } from "@/lib/text";
@@ -83,7 +84,7 @@ export function FeedReader() {
 
   /* -------------------------------- Articles ------------------------------- */
 
-  const articles = useMemo<Article[]>(() => {
+  const allArticles = useMemo<Article[]>(() => {
     const byUrl = new Map(enabledFeeds.map((feed) => [feed.url, feed]));
     return articlesState.items.flatMap((item) => {
       const feed = byUrl.get(item.feedUrl);
@@ -92,6 +93,15 @@ export function FeedReader() {
         : [];
     });
   }, [articlesState.items, enabledFeeds]);
+
+  // Articles Europresse trop récents pour y être déjà (délai choisi dans les réglages).
+  const delayHours = config?.europresseDelayHours ?? 0;
+  const articles = useMemo(
+    () =>
+      delayHours ? allArticles.filter((article) => !isTooRecentForEuropresse(article, delayHours, now)) : allArticles,
+    [allArticles, delayHours, now],
+  );
+  const hiddenRecent = allArticles.length - articles.length;
 
   const readArticles = config?.readArticles;
   const favorites = config?.favorites;
@@ -274,7 +284,22 @@ export function FeedReader() {
           </details>
         )}
 
-        {!hydrated || (articles.length === 0 && (loading || articlesState.status === "idle") && enabledFeeds.length > 0) ? (
+        {hiddenRecent > 0 && status !== "favorites" && (
+          <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted">
+            <Clock className="mt-px size-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {hiddenRecent > 1
+                ? `${plural(hiddenRecent, "article")} de moins de ${delayHours} h masqués`
+                : `1 article de moins de ${delayHours} h masqué`}{" "}
+              (souvent pas encore dans Europresse).{" "}
+              <button type="button" onClick={() => setSettingsOpen(true)} className="underline underline-offset-2 hover:text-ink">
+                Modifier
+              </button>
+            </span>
+          </p>
+        )}
+
+        {!hydrated || (allArticles.length === 0 && (loading || articlesState.status === "idle") && enabledFeeds.length > 0) ? (
           <div className="divide-y divide-line" aria-busy="true" aria-label="Chargement des articles">
             {Array.from({ length: 6 }, (_, index) => (
               <ArticleCardSkeleton key={index} />

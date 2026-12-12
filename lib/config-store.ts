@@ -8,6 +8,7 @@ import {
   createFeedId,
   sanitizeConfig,
   type AppConfig,
+  type EuropresseDelay,
 } from "./config";
 import { getDefaultFeeds } from "./default-feeds";
 import type { Article, FeedSource } from "./types";
@@ -176,6 +177,10 @@ export function restoreDefaultFeeds(): void {
 
 export function updatePortal(patch: Partial<Pick<AppConfig, "europresseUrl" | "ezproxyPrefix">>): void {
   updateConfig((config) => ({ ...config, ...patch }));
+}
+
+export function setEuropresseDelay(hours: EuropresseDelay): void {
+  updateConfig((config) => ({ ...config, europresseDelayHours: hours }));
 }
 
 export function replaceConfig(config: AppConfig): void {

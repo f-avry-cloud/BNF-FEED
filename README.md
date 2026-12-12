@@ -110,13 +110,13 @@ Le script compagnon [`public/presse-bnf-europresse.user.js`](public/presse-bnf-e
 **Fonctionnement**
 
 1. L'application ajoute à l'adresse Europresse un fragment `#presse-bnf-q=<titre>&presse-bnf-s=<journal>&presse-bnf-u=<adresse de l'article>&presse-bnf-d=<date>`. Un fragment n'est jamais transmis aux serveurs (ni à la BnF, ni à Europresse). Le script note aussi la demande dans son propre stockage, au cas où une page de connexion BnF ferait perdre le fragment. Les demandes expirent après 10 minutes.
-2. Sur Europresse, le script remplit le champ de recherche et soumet le formulaire (toutes archives). Le moteur d'Europresse exige chacun des mots demandés, et le titre web diffère souvent du titre imprimé : tant qu'il n'y a aucun résultat, le script essaie des recherches de plus en plus larges :
+2. Sur Europresse, le script remplit le champ de recherche et soumet le formulaire, limité à la période de parution de l'article (3 jours pour un article de moins de 36 h, 7 jours jusqu'à 4 jours, puis 30 jours, 3 mois, 6 mois, 1 an ou 2 ans ; 1 an si la date est inconnue). Les articles anciens au titre voisin sont ainsi écartés. Le moteur d'Europresse exige chacun des mots demandés, et le titre web diffère souvent du titre imprimé : tant qu'il n'y a aucun résultat, le script essaie des recherches de plus en plus larges :
    1. tous les mots du titre, dans les titres (`TIT_HEAD=`) ;
    2. les mots de l'adresse de l'article, dans les titres (méthode d'Ophirofox : le titre d'origine y figure souvent) ;
    3. les 4 mots les plus distinctifs (noms propres d'abord, sans la rubrique placée avant les deux-points), dans les titres ;
    4. les mots principaux du titre, dans le texte (`TEXT=`).
-3. Sur les résultats :
-   - un seul résultat : l'article s'ouvre ;
+3. Sur les résultats (ceux datés à plus de 3 jours de l'article sont écartés, par sécurité) :
+   - un seul résultat : l'article s'ouvre s'il vient du bon journal, s'il a été trouvé par le titre complet ou l'adresse de l'article, ou si son titre est proche ; sinon, un bandeau invite à le vérifier ;
    - plusieurs résultats, dont un seul du journal de l'article : celui-ci s'ouvre ;
    - plusieurs articles de ce journal : le premier s'ouvre s'ils portent le même titre (éditions papier et web), ou celui dont le titre est nettement le plus proche ; sinon, la liste est filtrée sur ce journal, avec un bouton « Afficher tous les résultats » ;
    - aucun article de ce journal parmi plusieurs résultats : rien ne s'ouvre, la liste reste affichée avec un bandeau ;
@@ -148,6 +148,7 @@ Le panneau **Réglages → Ouverture automatique** indique si le script est dét
   - activer ou désactiver chaque journal et choisir son mode d'accès ;
   - ajouter un flux RSS ou Atom (mode `Europresse` ou `Accès direct EZproxy`) ;
   - personnaliser l'adresse du portail Europresse et le préfixe EZproxy ;
+  - *Articles récents* : masquer les articles Europresse publiés depuis moins de 6, 12 ou 24 heures (aucun par défaut), car ils n'y sont souvent pas encore ;
   - *Tout marquer comme lu* ;
   - *Exporter la configuration (JSON)* et *Importer une configuration*.
 
@@ -263,6 +264,7 @@ scripts/
 
 - Certains sites de presse filtrent les requêtes venant d'hébergeurs cloud. Le flux concerné est alors signalé comme « momentanément indisponible ».
 - Les flux par défaut ont été choisis parce qu'ils répondent depuis Vercel (région `cdg1`). Le flux « Une » des Échos et le flux général du Télégramme refusent ces requêtes : l'application utilise donc le flux Économie des Échos et le flux Bretagne du Télégramme. Vous pouvez ajouter d'autres rubriques dans les réglages, après les avoir testées avec `/api/health?url=…`.
+- Europresse reprend surtout les éditions imprimées, et le périmètre exact dépend de l'abonnement de la BnF. Un article publié sur le site d'un journal n'y apparaît souvent qu'avec l'édition imprimée suivante (le lendemain matin pour un quotidien du matin), certains titres sont soumis à une barrière mobile de plusieurs jours, et les contenus réservés au web (directs, brèves, exclusivités web) peuvent ne jamais y figurer. Le réglage *Articles récents* et le bandeau du script compagnon aident à s'y retrouver.
 - Le serveur de l'application ne transmet aucune requête à Europresse. Sans script compagnon, le titre est copié dans le presse-papiers et il reste à le coller dans la recherche.
 - Le script compagnon a été vérifié sur une reproduction des pages d'Europresse, construite avec les repères d'Ophirofox. Si une page réelle diffère, le script s'arrête avec un bandeau explicatif : la recherche ou la liste des résultats reste affichée, et le titre est dans le presse-papiers.
 - Si Europresse affiche sa propre page de connexion, la session Europresse n'est pas encore ouverte par la BnF : ouvrez une fois Europresse depuis la page des ressources à distance du site de la BnF, puis revenez dans l'application.
