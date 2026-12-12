@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.7.0
+// @version      1.7.1
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF), ouvre l'article dès qu'il est identifié et l'affiche dans un mode lecture adapté au téléphone.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
@@ -65,7 +65,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.7.0";
+  var VERSION = "1.7.1";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
@@ -1063,7 +1063,8 @@
       ? Promise.resolve()
       : gmSet(MEDIAPART_KEY, JSON.stringify({ url: "https://www.mediapart.fr" + location.pathname + location.search, at: Date.now() }));
     back.then(function () {
-      location.href = EZPROXY_LOGIN + encodeURIComponent(MEDIAPART_LICENCE_URL);
+      // Après « url= », EZproxy attend l'adresse telle quelle (encodée : page « Database Menu »).
+      location.href = EZPROXY_LOGIN + MEDIAPART_LICENCE_URL;
     });
   }
 

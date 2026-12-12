@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import {
   BNF_RECONNECT_URL,
   DEFAULT_EUROPRESSE_URL,
+  ezproxyLink,
   LICENCE_ENTRY_URLS,
   DEFAULT_EZPROXY_PREFIX,
   isValidPortalUrl,
@@ -425,7 +426,10 @@ function PortalSection({
           rouvrez l&apos;article. Il faut un Pass BnF Lecture/Culture ou Recherche.
         </p>
         <a
-          href={(isValidPortalUrl(ezproxyPrefix) ? ezproxyPrefix : DEFAULT_EZPROXY_PREFIX) + encodeURIComponent(LICENCE_ENTRY_URLS["mediapart.fr"])}
+          href={ezproxyLink(
+            isValidPortalUrl(ezproxyPrefix) ? ezproxyPrefix : DEFAULT_EZPROXY_PREFIX,
+            LICENCE_ENTRY_URLS["mediapart.fr"],
+          )}
           target="_blank"
           rel="noopener noreferrer"
           className={`${buttonClass} mt-3`}
@@ -469,7 +473,10 @@ function PortalSection({
             defaultValue={ezproxyPrefix}
             className={`${inputClass} font-mono text-xs sm:text-xs`}
           />
-          <p className="mt-1 text-xs text-muted">L&apos;adresse de l&apos;article, encodée, est ajoutée à la suite.</p>
+          <p className="mt-1 text-xs text-muted">
+            L&apos;adresse de l&apos;article est ajoutée à la suite : telle quelle après «&nbsp;url=&nbsp;», encodée
+            après «&nbsp;qurl=&nbsp;».
+          </p>
         </div>
         {error && (
           <p role="alert" className="text-sm text-accent">

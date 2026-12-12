@@ -19,7 +19,7 @@ Deux modes d'accès, réglables pour chaque journal :
 
 | Mode | Journaux par défaut | Effet du bouton principal |
 | --- | --- | --- |
-| `ezproxy_direct` (« Lire via BnF ») | Mediapart, Arrêt sur images | Ouvre `https://bnf.idm.oclc.org/login?url=<article encodé>` dans un nouvel onglet. Mediapart, avec le script compagnon (1.7.0 ou plus) : passage d'abord par sa page d'entrée de la BnF (`login?url=https://www.mediapart.fr/licence`), puis ouverture de l'article |
+| `ezproxy_direct` (« Lire via BnF ») | Mediapart, Arrêt sur images | Ouvre `https://bnf.idm.oclc.org/login?url=<adresse de l'article>` dans un nouvel onglet (adresse telle quelle : encodée après `url=`, EZproxy ne la reconnaît pas et affiche sa page « Database Menu » ; un préfixe en `qurl=` reçoit l'adresse encodée). Mediapart, avec le script compagnon (1.7.0 ou plus) : passage d'abord par sa page d'entrée de la BnF (`login?url=https://www.mediapart.fr/licence`), puis ouverture de l'article |
 | `europresse` (« Ouvrir dans Europresse ») | Le Monde, Les Échos, Le Figaro, Libération, Courrier international, Ouest-France, Le Télégramme | Copie le titre nettoyé dans le presse-papiers, marque l'article comme lu et ouvre Europresse au travers du proxy de la BnF (`https://nouveau-europresse-com.bnf.idm.oclc.org/Search/Reading`). Sans script compagnon, affiche « Titre copié : collez-le dans la recherche Europresse » ; avec, la recherche et l'ouverture de l'article sont automatiques |
 
 Le titre copié est nettoyé pour maximiser les résultats dans Europresse : suppression des suffixes de média (` - Le Monde`, ` | Les Échos`…), des rubriques en tête (`VIDÉO.`, `INFO LE FIGARO -`…), des guillemets et des espaces superflus.

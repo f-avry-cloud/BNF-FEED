@@ -10,7 +10,7 @@ import { useSyncExternalStore } from "react";
 export const COMPANION_ATTRIBUTE = "data-presse-bnf-compagnon";
 export const COMPANION_SCRIPT_PATH = "/presse-bnf-europresse.user.js";
 /** Version publiée du script (à garder égale à `@version` dans le script). */
-export const COMPANION_LATEST_VERSION = "1.7.0";
+export const COMPANION_LATEST_VERSION = "1.7.1";
 
 /** Première version du script qui ouvre l'article après la page « licence » (Mediapart). */
 export const COMPANION_LICENCE_VERSION = "1.7.0";

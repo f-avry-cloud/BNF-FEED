@@ -49,6 +49,27 @@ export const LICENCE_ENTRY_URLS: Readonly<Record<string, string>> = {
   "mediapart.fr": "https://www.mediapart.fr/licence",
 };
 
+/**
+ * Adresse de connexion EZproxy pour une page cible. Après `url=`, EZproxy
+ * prend l'adresse telle quelle (tout ce qui suit, `&` compris) : encodée, elle
+ * n'est pas reconnue et EZproxy affiche sa page « Database Menu ». Après
+ * `qurl=`, il l'attend au contraire encodée. Le fragment (`#…`) n'est jamais
+ * transmis.
+ */
+export function ezproxyLink(prefix: string, target: string): string {
+  let address = target;
+  try {
+    const url = new URL(target);
+    url.hash = "";
+    address = url.href;
+  } catch {
+    // adresse laissée telle quelle
+  }
+  if (/[?&]qurl=$/i.test(prefix)) return prefix + encodeURIComponent(address);
+  if (/[?&]url=$/i.test(prefix)) return prefix + address;
+  return prefix + encodeURIComponent(address);
+}
+
 /** Page d'entrée « licence » du titre de cet article, ou `null`. */
 export function licenceEntryFor(articleUrl: string): string | null {
   try {
@@ -63,7 +84,7 @@ export function licenceEntryFor(articleUrl: string): string | null {
 export interface ResolverSettings {
   /** URL du portail Europresse (personnalisable dans les réglages). */
   europresseUrl: string;
-  /** Préfixe EZproxy auquel est concaténée l'URL encodée de l'article. */
+  /** Préfixe EZproxy auquel est ajoutée l'adresse de l'article (voir `ezproxyLink`). */
   ezproxyPrefix: string;
 }
 
@@ -288,7 +309,7 @@ export function isValidPortalUrl(value: string): boolean {
  * Détermine comment ouvrir un article via la BnF.
  *
  * - `direct` : l'article est ouvert au travers d'EZproxy
- *   (`https://bnf.idm.oclc.org/login?url=<article encodé>`).
+ *   (`https://bnf.idm.oclc.org/login?url=<adresse de l'article>`).
  * - `europresse` : le portail Europresse est ouvert et le titre nettoyé est
  *   fourni pour être collé dans le moteur de recherche.
  */
@@ -311,9 +332,9 @@ export function resolveArticleAction(
     const licence = licenceEntryFor(article.link);
     return {
       mode: "direct",
-      targetUrl: ezproxyPrefix + encodeURIComponent(article.link),
+      targetUrl: ezproxyLink(ezproxyPrefix, article.link),
       ...(licence && {
-        licenceUrl: `${ezproxyPrefix}${encodeURIComponent(licence)}#${new URLSearchParams({
+        licenceUrl: `${ezproxyLink(ezproxyPrefix, licence)}#${new URLSearchParams({
           [HANDOFF_ARTICLE_PARAM]: article.link,
         }).toString()}`,
       }),
