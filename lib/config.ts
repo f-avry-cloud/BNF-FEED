@@ -1,4 +1,9 @@
-import { DEFAULT_EUROPRESSE_URL, DEFAULT_EZPROXY_PREFIX, isValidPortalUrl } from "./bnf-resolver";
+import {
+  DEFAULT_EUROPRESSE_URL,
+  DEFAULT_EZPROXY_PREFIX,
+  LEGACY_EUROPRESSE_URLS,
+  isValidPortalUrl,
+} from "./bnf-resolver";
 import { getDefaultFeeds } from "./default-feeds";
 import { hashString, slugify } from "./text";
 import {
@@ -192,7 +197,10 @@ export function sanitizeConfig(value: unknown, now = Date.now()): AppConfig {
   return {
     version: CONFIG_VERSION,
     feeds: sanitizeFeeds(value.feeds),
-    europresseUrl: isValidPortalUrl(europresseUrl) ? europresseUrl : DEFAULT_EUROPRESSE_URL,
+    europresseUrl:
+      isValidPortalUrl(europresseUrl) && !LEGACY_EUROPRESSE_URLS.includes(europresseUrl)
+        ? europresseUrl
+        : DEFAULT_EUROPRESSE_URL,
     ezproxyPrefix: isValidPortalUrl(ezproxyPrefix) ? ezproxyPrefix : DEFAULT_EZPROXY_PREFIX,
     readArticles: sanitizeReadArticles(value.readArticles, now),
     favorites: sanitizeFavorites(value.favorites),

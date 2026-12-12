@@ -404,6 +404,10 @@ function PortalSection({
             defaultValue={europresseUrl}
             className={`${inputClass} font-mono text-xs sm:text-xs`}
           />
+          <p className="mt-1 text-xs text-muted">
+            Si Europresse demande un identifiant, ouvrez-le une fois depuis la page Europresse du site de la BnF
+            pour démarrer la session, puis revenez ici.
+          </p>
         </div>
         <div>
           <label htmlFor={`${formId}-ezproxy`} className="mb-1 block text-sm font-medium">

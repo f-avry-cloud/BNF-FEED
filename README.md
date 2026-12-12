@@ -19,7 +19,7 @@ Deux modes d'accès, réglables pour chaque journal :
 | Mode | Journaux par défaut | Effet du bouton principal |
 | --- | --- | --- |
 | `ezproxy_direct` (« Lire via BnF ») | Mediapart, Arrêt sur images | Ouvre `https://bnf.idm.oclc.org/login?url=<article encodé>` dans un nouvel onglet |
-| `europresse` (« Ouvrir dans Europresse ») | Le Monde, Les Échos, Le Figaro, Libération, Courrier international, Ouest-France, Le Télégramme | Copie le titre nettoyé dans le presse-papiers, affiche « Titre copié : collez-le dans la recherche Europresse », marque l'article comme lu et ouvre le portail Europresse |
+| `europresse` (« Ouvrir dans Europresse ») | Le Monde, Les Échos, Le Figaro, Libération, Courrier international, Ouest-France, Le Télégramme | Copie le titre nettoyé dans le presse-papiers, affiche « Titre copié : collez-le dans la recherche Europresse », marque l'article comme lu et ouvre Europresse au travers du proxy de la BnF (`https://nouveau-europresse-com.bnf.idm.oclc.org/Search/Reading`) |
 
 Le titre copié est nettoyé pour maximiser les résultats dans Europresse : suppression des suffixes de média (` - Le Monde`, ` | Les Échos`…), des rubriques en tête (`VIDÉO.`, `INFO LE FIGARO -`…), des guillemets et des espaces superflus.
 
@@ -128,7 +128,7 @@ Format du fichier exporté :
   "exportedAt": "2026-12-11T09:00:00.000Z",
   "version": 1,
   "feeds": [{ "id": "le-monde", "name": "Le Monde", "url": "https://www.lemonde.fr/rss/une.xml", "category": "Nationale", "accessType": "europresse", "enabled": true }],
-  "europresseUrl": "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/Search/ResultMobile",
+  "europresseUrl": "https://nouveau-europresse-com.bnf.idm.oclc.org/Search/Reading",
   "ezproxyPrefix": "https://bnf.idm.oclc.org/login?url=",
   "readArticles": { "<id>": 1765443600000 },
   "favorites": { "<id>": { "title": "…", "link": "…" } }
@@ -222,4 +222,5 @@ scripts/
 - Certains sites de presse filtrent les requêtes venant d'hébergeurs cloud. Le flux concerné est alors signalé comme « momentanément indisponible ».
 - Les flux par défaut ont été choisis parce qu'ils répondent depuis Vercel (région `cdg1`). Le flux « Une » des Échos et le flux général du Télégramme refusent ces requêtes : l'application utilise donc le flux Économie des Échos et le flux Bretagne du Télégramme. Vous pouvez ajouter d'autres rubriques dans les réglages, après les avoir testées avec `/api/health?url=…`.
 - L'application ne transmet aucune requête à Europresse : le titre est copié dans le presse-papiers, et il reste à le coller dans la recherche.
+- Si Europresse affiche sa propre page de connexion, la session Europresse n'est pas encore ouverte par la BnF : ouvrez une fois Europresse depuis la page des ressources à distance du site de la BnF, puis revenez dans l'application.
 - Les adresses du proxy (`bnf.idm.oclc.org`) peuvent évoluer. Elles se modifient dans **Réglages → Portail BnF**.

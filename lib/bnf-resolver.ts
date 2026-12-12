@@ -13,9 +13,21 @@ import { collapseWhitespace, decodeEntities, normalizeForSearch } from "./text";
 /** Préfixe de connexion EZproxy de la BnF. */
 export const DEFAULT_EZPROXY_PREFIX = "https://bnf.idm.oclc.org/login?url=";
 
-/** Page de recherche Europresse (version mobile) servie au travers du proxy BnF. */
-export const DEFAULT_EUROPRESSE_URL =
-  "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/Search/ResultMobile";
+/**
+ * Europresse servi par le proxy de la BnF sous son propre nom d'hôte
+ * (`nouveau-europresse-com.bnf.idm.oclc.org`). Sans session BnF active, le
+ * proxy demande d'abord la connexion au compte lecteur, puis revient ici.
+ */
+export const DEFAULT_EUROPRESSE_URL = "https://nouveau-europresse-com.bnf.idm.oclc.org/Search/Reading";
+
+/**
+ * Anciennes adresses par défaut, remplacées par `DEFAULT_EUROPRESSE_URL` dans
+ * les configurations enregistrées : elles menaient à la page de connexion
+ * d'Europresse au lieu de rattacher la session BnF.
+ */
+export const LEGACY_EUROPRESSE_URLS: readonly string[] = [
+  "https://bnf.idm.oclc.org/login?url=https://nouveau.europresse.com/Search/ResultMobile",
+];
 
 /** Domaines dont les articles sont accessibles directement via EZproxy. */
 export const EZPROXY_DIRECT_DOMAINS = ["mediapart.fr", "arretsurimages.net"] as const;
@@ -214,7 +226,9 @@ export function resolveArticleAction(
       ? settings.ezproxyPrefix
       : DEFAULT_EZPROXY_PREFIX;
   const europresseUrl =
-    settings.europresseUrl && isValidPortalUrl(settings.europresseUrl)
+    settings.europresseUrl &&
+    isValidPortalUrl(settings.europresseUrl) &&
+    !LEGACY_EUROPRESSE_URLS.includes(settings.europresseUrl)
       ? settings.europresseUrl
       : DEFAULT_EUROPRESSE_URL;
 
