@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.3.0
-// @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF) et ouvre l'article dès qu'il est identifié.
+// @version      1.4.0
+// @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF), ouvre l'article dès qu'il est identifié et l'affiche dans un mode lecture adapté au téléphone.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
 // @match        https://nouveau-europresse-com.bnf.idm.oclc.org/*
@@ -49,6 +49,10 @@
  *    recherche par le titre complet ou l'adresse, ou si son titre est
  *    proche. Les résultats datés bien avant l'article sont écartés.
  *    Un bandeau explique ce qui a été cherché quand rien n'est trouvé.
+ * 4. Sur la page d'un article, un mode lecture remplace la mise en page
+ *    d'Europresse : texte lisible sur téléphone, taille réglable, thème
+ *    clair, sépia ou sombre, progression de lecture. « Version d'origine »
+ *    revient à la page d'Europresse (choix mémorisé).
  *
  * Tout se passe dans votre navigateur, avec votre propre session BnF.
  * Aucune donnée n'est envoyée ailleurs. Les repères de la page Europresse
@@ -60,7 +64,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.3.0";
+  var VERSION = "1.4.0";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
@@ -87,24 +91,32 @@
     return typeof GM !== "undefined" && GM && typeof GM[name] === "function";
   }
 
-  function storageGet() {
+  function gmGet(key) {
     try {
-      if (hasGM("getValue")) return Promise.resolve(GM.getValue(STORAGE_KEY, null));
-      if (typeof GM_getValue === "function") return Promise.resolve(GM_getValue(STORAGE_KEY, null));
+      if (hasGM("getValue")) return Promise.resolve(GM.getValue(key, null));
+      if (typeof GM_getValue === "function") return Promise.resolve(GM_getValue(key, null));
     } catch (error) {
       /* stockage indisponible */
     }
     return Promise.resolve(null);
   }
 
-  function storageSet(value) {
+  function gmSet(key, value) {
     try {
-      if (hasGM("setValue")) return Promise.resolve(GM.setValue(STORAGE_KEY, value));
-      if (typeof GM_setValue === "function") return Promise.resolve(GM_setValue(STORAGE_KEY, value));
+      if (hasGM("setValue")) return Promise.resolve(GM.setValue(key, value));
+      if (typeof GM_setValue === "function") return Promise.resolve(GM_setValue(key, value));
     } catch (error) {
       /* stockage indisponible */
     }
     return Promise.resolve();
+  }
+
+  function storageGet() {
+    return gmGet(STORAGE_KEY);
+  }
+
+  function storageSet(value) {
+    return gmSet(STORAGE_KEY, value);
   }
 
   function storageDelete() {
@@ -342,6 +354,42 @@
     return isNaN(time) ? null : (Date.now() - time) / 3600000;
   }
 
+  /**
+   * Garde un élément fixe lisible et visible quel que soit le zoom : sur une
+   * page conçue pour ordinateur, Safari sur téléphone l'affiche dézoomée, et
+   * un élément fixe peut sortir de l'écran quand on zoome. L'élément suit la
+   * partie visible de la page (« top » : bandeau en haut, sinon bouton en bas
+   * à droite) et garde la même taille à l'écran.
+   */
+  function fitToScreen(node, anchor) {
+    var viewport = window.visualViewport;
+    if (!viewport) return;
+    function fit() {
+      var scale = viewport.scale > 0 ? viewport.scale : 1;
+      var factor = Math.min(4, Math.max(0.25, 1 / scale));
+      node.style.right = "auto";
+      node.style.bottom = "auto";
+      if (anchor === "top") {
+        node.style.transformOrigin = "0 0";
+        node.style.transform = "scale(" + factor.toFixed(4) + ")";
+        node.style.left = viewport.offsetLeft + 8 * factor + "px";
+        node.style.top = viewport.offsetTop + 8 * factor + "px";
+        node.style.width = Math.max(200, viewport.width * scale - 16) + "px";
+        node.style.boxSizing = "border-box";
+        node.style.maxHeight = viewport.height * scale * 0.6 + "px";
+      } else {
+        // Coin bas-droit de l'élément placé au coin bas-droit de la partie visible.
+        node.style.transformOrigin = "100% 100%";
+        node.style.transform = "translate(-100%, -100%) scale(" + factor.toFixed(4) + ")";
+        node.style.left = viewport.offsetLeft + viewport.width - 16 * factor + "px";
+        node.style.top = viewport.offsetTop + viewport.height - 24 * factor + "px";
+      }
+    }
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+  }
+
   /** Bandeau d'information de Presse BnF, en haut de la page Europresse. */
   function showBanner(title, lines, action) {
     var old = document.getElementById("presse-bnf-banner");
@@ -385,6 +433,7 @@
     });
     banner.appendChild(close);
     (document.body || document.documentElement).appendChild(banner);
+    fitToScreen(banner, "top");
   }
 
   function triedLines(pending) {
@@ -726,6 +775,11 @@
 
   function onEuropresse(isProxyLogin) {
     if (!isProxyLogin) hideHighlights();
+    if (!isProxyLogin && /^\/document\//i.test(location.pathname)) {
+      startReader().catch(function () {
+        /* La page d'origine reste affichée. */
+      });
+    }
     var fromHash = readHandoff();
     var ready = fromHash
       ? savePending(fromHash).then(function () {
@@ -785,6 +839,456 @@
           { text: "Le titre est dans le presse-papiers : collez-le dans la recherche." },
         ]);
         return storageDelete();
+      });
+    });
+  }
+
+  /* ----------------------------- Mode lecture ----------------------------- */
+
+  var READER_KEY = "presse-bnf:lecture";
+  var READER_SIZES = [15, 16, 17, 18, 19, 20, 22, 24, 26];
+  var READER_DEFAULT_SIZE = 19;
+  var THEMES = {
+    clair: { bg: "#faf9f6", fg: "#1c1b19", muted: "#6b6863", line: "#e4e0d8", accent: "#a3261c", label: "Clair" },
+    sepia: { bg: "#f3ead6", fg: "#3a2e1f", muted: "#7b6a52", line: "#e0d3b6", accent: "#94400f", label: "Sépia" },
+    sombre: { bg: "#141414", fg: "#e9e6e0", muted: "#9b978f", line: "#2d2c29", accent: "#ff8f7a", label: "Sombre" },
+  };
+  var THEME_ORDER = ["clair", "sepia", "sombre"];
+  var MONTH_LABELS = [
+    "janvier", "février", "mars", "avril", "mai", "juin",
+    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+  ];
+  // Repères des pages d'article d'Europresse, puis repli sur le bloc le plus riche en paragraphes.
+  var READER_SELECTORS = {
+    body: [".DocText", ".docText", "#docText", ".rdp__DocText", ".docOcurrContainer article", "article"],
+    title: [".titreArticleVisu", ".titreArticle", ".rdp__articletitle", ".docTitle", "h1"],
+    source: [".DocPublicationName", ".rdp__DocPublicationName", ".source-name", ".publiName"],
+    header: [".DocHeader", ".rdp__DocHeader", ".docHeader"],
+    subtitle: [".rdp__subtitle", ".docSubTitle", ".sousTitreArticle", ".chapeau"],
+    authors: [".docAuthors", ".rdp__authors", ".docAuthor", ".auteur"],
+  };
+  var BLOCK_TAGS = { P: 1, H2: 1, H3: 1, H4: 1, BLOCKQUOTE: 1, UL: 1, OL: 1, LI: 1, FIGURE: 1, FIGCAPTION: 1 };
+  var INLINE_TAGS = { STRONG: 1, B: 1, EM: 1, I: 1, A: 1, BR: 1, SUB: 1, SUP: 1 };
+  var SKIP_TAGS = {
+    SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, BUTTON: 1, INPUT: 1, SELECT: 1, TEXTAREA: 1,
+    SVG: 1, NAV: 1, IFRAME: 1, FORM: 1, OBJECT: 1, EMBED: 1, LINK: 1, META: 1,
+  };
+  var CONTAINER_TAGS = { DIV: 1, SECTION: 1, ARTICLE: 1, TD: 1, MAIN: 1, CENTER: 1 };
+
+  var NBSP = String.fromCharCode(160);
+
+  /** Espaces insécables à la française : « 2 % », « Paris : », « ? », guillemets. */
+  function frenchSpacing(text) {
+    return text
+      .replace(/ +([:;!?%»])/g, NBSP + "$1")
+      .replace(/« +/g, "«" + NBSP);
+  }
+
+  function squash(text) {
+    return String(text || "").replace(/\s+/g, " ").trim();
+  }
+
+  function pick(selectors) {
+    for (var i = 0; i < selectors.length; i++) {
+      var element = document.querySelector(selectors[i]);
+      if (element && squash(textOf(element))) return element;
+    }
+    return null;
+  }
+
+  /** Bloc le plus riche en paragraphes (repli si les repères d'Europresse changent). */
+  function densestBlock() {
+    var scores = new Map();
+    var best = null;
+    var bestScore = 0;
+    Array.prototype.forEach.call(document.querySelectorAll("p"), function (paragraph) {
+      if (paragraph.closest("nav, footer, aside, form")) return;
+      var length = squash(textOf(paragraph)).length;
+      if (length < 40) return;
+      var parent = paragraph.parentElement;
+      [parent, parent && parent.parentElement].forEach(function (element, depth) {
+        if (!element || element === document.body || element === document.documentElement) return;
+        var score = (scores.get(element) || 0) + (depth === 0 ? length : length / 2);
+        scores.set(element, score);
+        if (score > bestScore) {
+          bestScore = score;
+          best = element;
+        }
+      });
+    });
+    return best;
+  }
+
+  function articleBody() {
+    for (var i = 0; i < READER_SELECTORS.body.length; i++) {
+      var element = document.querySelector(READER_SELECTORS.body[i]);
+      if (element && squash(textOf(element)).length >= 300) return element;
+    }
+    var dense = densestBlock();
+    return dense && squash(textOf(dense)).length >= 300 ? dense : null;
+  }
+
+  /** Copie épurée du texte : paragraphes, intertitres, citations, listes, liens, images. */
+  function cleanNodes(source, target) {
+    Array.prototype.forEach.call(source.childNodes, function (node) {
+      if (node.nodeType === 3) {
+        target.appendChild(document.createTextNode(frenchSpacing(node.nodeValue)));
+        return;
+      }
+      if (node.nodeType !== 1) return;
+      var tag = node.tagName.toUpperCase();
+      if (SKIP_TAGS[tag] || node.getAttribute("aria-hidden") === "true") return;
+      if (tag === "H1") tag = "H2";
+      if (tag === "H5" || tag === "H6") tag = "H4";
+      if (tag === "IMG") {
+        if (!node.src || /^data:/.test(node.src)) return;
+        var image = document.createElement("img");
+        image.src = node.src;
+        image.alt = node.alt || "";
+        image.loading = "lazy";
+        target.appendChild(image);
+        return;
+      }
+      if (BLOCK_TAGS[tag] || INLINE_TAGS[tag]) {
+        var copy = document.createElement(tag);
+        if (tag === "A") {
+          var href = node.getAttribute("href");
+          if (href && !/^\s*javascript:/i.test(href) && href.charAt(0) !== "#") copy.setAttribute("href", node.href);
+        }
+        cleanNodes(node, copy);
+        target.appendChild(copy);
+        return;
+      }
+      if (CONTAINER_TAGS[tag]) {
+        // Bloc générique : il devient un paragraphe s'il ne contient que du texte.
+        var hasBlocks = node.querySelector("p, div, h1, h2, h3, h4, ul, ol, blockquote, table, section, article, figure");
+        var box = hasBlocks ? document.createDocumentFragment() : document.createElement("p");
+        cleanNodes(node, box);
+        target.appendChild(box);
+        return;
+      }
+      cleanNodes(node, target); // span, mark, font… : seul leur contenu est gardé.
+    });
+  }
+
+  /** Date lisible (« 9 décembre 2026 ») trouvée dans un texte, ou "". */
+  function readableDate(text) {
+    var match = DATE_PATTERN.exec(normalize(text));
+    return match ? Number(match[1]) + " " + MONTH_LABELS[MONTHS[match[2]]] + " " + match[3] : "";
+  }
+
+  /** Extrait l'article de la page Europresse, ou null si la page n'en contient pas. */
+  function extractArticle() {
+    var body = articleBody();
+    if (!body) return null;
+    var titleElement = pick(READER_SELECTORS.title);
+    var title = titleElement ? squash(textOf(titleElement)) : squash(document.title);
+    var sourceElement = pick(READER_SELECTORS.source);
+    var headerElement = pick(READER_SELECTORS.header);
+    var subtitleElement = pick(READER_SELECTORS.subtitle);
+    var authorsElement = pick(READER_SELECTORS.authors);
+
+    var content = document.createElement("div");
+    cleanNodes(body, content);
+    // Retire ce qui est déjà affiché dans l'en-tête (titre, journal, date, auteurs, chapô).
+    var known = [title, sourceElement, headerElement, subtitleElement, authorsElement]
+      .map(function (item) {
+        return normalize(typeof item === "string" ? item : item ? textOf(item) : "");
+      })
+      .filter(Boolean);
+    Array.prototype.slice.call(content.children, 0, 8).forEach(function (child) {
+      if (known.indexOf(normalize(textOf(child))) !== -1) child.remove();
+    });
+    Array.prototype.forEach.call(content.querySelectorAll("p, li, h2, h3, h4"), function (element) {
+      if (!squash(element.textContent) && !element.querySelector("img")) element.remove();
+    });
+    var words = squash(content.textContent).split(" ").length;
+    if (words < 60) return null;
+
+    var subtitle = subtitleElement ? squash(textOf(subtitleElement)) : "";
+    return {
+      title: title,
+      source: sourceElement ? squash(textOf(sourceElement)) : "",
+      date: readableDate((headerElement ? textOf(headerElement) + " " : "") + textOf(body).slice(0, 400)),
+      subtitle: subtitle && normalize(subtitle) !== normalize(title) ? subtitle : "",
+      authors: authorsElement ? squash(textOf(authorsElement)) : "",
+      minutes: Math.max(1, Math.round(words / 230)),
+      content: content,
+    };
+  }
+
+  function loadReaderPrefs() {
+    return gmGet(READER_KEY).then(function (raw) {
+      var prefs = {};
+      try {
+        prefs = (typeof raw === "string" ? JSON.parse(raw) : raw) || {};
+      } catch (error) {
+        prefs = {};
+      }
+      return {
+        enabled: prefs.enabled !== false,
+        size: READER_SIZES.indexOf(prefs.size) !== -1 ? prefs.size : READER_DEFAULT_SIZE,
+        theme: THEMES[prefs.theme] ? prefs.theme : null,
+      };
+    });
+  }
+
+  function saveReaderPrefs(prefs) {
+    return gmSet(READER_KEY, JSON.stringify(prefs));
+  }
+
+  function systemTheme() {
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "sombre" : "clair";
+  }
+
+  var READER_CSS =
+    ":host{all:initial;display:block}" +
+    ".wrap{min-height:100vh;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}" +
+    ".progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:3;pointer-events:none}" +
+    ".progress span{display:block;height:100%;width:0;background:var(--accent)}" +
+    ".bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;" +
+    "padding:calc(env(safe-area-inset-top) + 8px) max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left));" +
+    "background:var(--bg);border-bottom:1px solid var(--line);transition:transform .2s ease}" +
+    ".bar.hidden{transform:translateY(-110%)}" +
+    ".tools{display:flex;gap:6px}" +
+    "button{font:500 15px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;color:var(--fg);background:transparent;" +
+    "border:1px solid var(--line);border-radius:8px;min-height:38px;min-width:40px;padding:0 10px;cursor:pointer;-webkit-tap-highlight-color:transparent}" +
+    "button:active{background:var(--line)}" +
+    "button:disabled{opacity:.35}" +
+    ".page{box-sizing:border-box;max-width:40em;margin:0 auto;font-size:var(--size);" +
+    "padding:24px max(20px,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}" +
+    ".kicker{margin:0 0 12px;font:600 12px/1.4 -apple-system,system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}" +
+    "h1{margin:0 0 .55em;font:700 1.55em/1.2 'Iowan Old Style',Palatino,Georgia,serif;letter-spacing:-.01em}" +
+    ".standfirst{margin:0 0 1em;font:500 1.08em/1.5 'Iowan Old Style',Palatino,Georgia,serif}" +
+    ".byline{margin:0 0 1.5em;padding-bottom:1.1em;border-bottom:1px solid var(--line);font:14px/1.45 -apple-system,system-ui,sans-serif;color:var(--muted)}" +
+    ".body{font-family:'Iowan Old Style',Palatino,Georgia,serif;line-height:1.65;-webkit-hyphens:auto;hyphens:auto;overflow-wrap:break-word}" +
+    ".body p{margin:0 0 1em}" +
+    ".body h2,.body h3,.body h4{margin:1.6em 0 .5em;font-size:1.12em;line-height:1.3}" +
+    ".body blockquote{margin:1.2em 0;padding-left:1em;border-left:3px solid var(--accent);font-style:italic}" +
+    ".body ul,.body ol{padding-left:1.3em;margin:0 0 1em}" +
+    ".body img{display:block;max-width:100%;height:auto;margin:1em auto;border-radius:4px}" +
+    ".body figcaption{font:13px/1.4 -apple-system,system-ui,sans-serif;color:var(--muted)}" +
+    ".body a{color:var(--accent)}" +
+    ".end{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:2em;padding-top:1.2em;" +
+    "border-top:1px solid var(--line);font:13px/1.4 -apple-system,system-ui,sans-serif;color:var(--muted)}" +
+    ".pill{position:fixed;right:max(14px,env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));z-index:2147483647;" +
+    "background:#1c1b19;color:#faf9f6;border:0;border-radius:999px;padding:0 16px;min-height:44px;box-shadow:0 6px 20px rgba(0,0,0,.3)}";
+
+  function element(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function button(label, title, onClick) {
+    var node = element("button", "", label);
+    node.type = "button";
+    if (title) {
+      node.title = title;
+      node.setAttribute("aria-label", title);
+    }
+    node.addEventListener("click", onClick);
+    return node;
+  }
+
+  function startReader() {
+    var host = document.createElement("div");
+    host.id = "presse-bnf-reader";
+    var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
+    var pageStyle = document.createElement("style");
+    var viewport = document.querySelector('meta[name="viewport"]');
+    var originalViewport = viewport ? viewport.getAttribute("content") : null;
+    var article = null;
+    var prefs = null;
+    var active = false;
+    var pill = null;
+
+    function setViewport(reading) {
+      if (reading) {
+        if (!viewport) {
+          viewport = document.createElement("meta");
+          viewport.name = "viewport";
+          (document.head || document.documentElement).appendChild(viewport);
+        }
+        viewport.setAttribute("content", "width=device-width, initial-scale=1, viewport-fit=cover");
+      } else if (viewport) {
+        if (originalViewport === null) {
+          viewport.remove();
+          viewport = null;
+        } else {
+          viewport.setAttribute("content", originalViewport);
+        }
+      }
+    }
+
+    function applyTheme() {
+      var theme = THEMES[prefs.theme || systemTheme()];
+      var wrap = root.querySelector(".wrap");
+      ["bg", "fg", "muted", "line", "accent"].forEach(function (key) {
+        wrap.style.setProperty("--" + key, theme[key]);
+      });
+      wrap.style.setProperty("--size", prefs.size + "px");
+      pageStyle.textContent =
+        "html.presse-bnf-lecture,html.presse-bnf-lecture body{background:" + theme.bg + "!important;margin:0!important;padding:0!important;" +
+        "overflow:visible!important;height:auto!important;min-width:0!important;width:auto!important}" +
+        "html.presse-bnf-lecture body>*:not(#presse-bnf-reader):not(#presse-bnf-banner){display:none!important}";
+      var themeButton = root.querySelector("[data-act=theme]");
+      if (themeButton) themeButton.textContent = theme.label;
+      var smaller = root.querySelector("[data-act=smaller]");
+      var bigger = root.querySelector("[data-act=bigger]");
+      if (smaller) smaller.disabled = prefs.size === READER_SIZES[0];
+      if (bigger) bigger.disabled = prefs.size === READER_SIZES[READER_SIZES.length - 1];
+    }
+
+    function resize(step) {
+      var index = READER_SIZES.indexOf(prefs.size) + step;
+      if (index < 0 || index >= READER_SIZES.length) return;
+      prefs.size = READER_SIZES[index];
+      applyTheme();
+      saveReaderPrefs(prefs);
+    }
+
+    function nextTheme() {
+      var current = prefs.theme || systemTheme();
+      prefs.theme = THEME_ORDER[(THEME_ORDER.indexOf(current) + 1) % THEME_ORDER.length];
+      applyTheme();
+      saveReaderPrefs(prefs);
+    }
+
+    function build() {
+      var style = element("style");
+      style.textContent = READER_CSS;
+      var wrap = element("div", "wrap");
+      wrap.setAttribute("lang", "fr");
+      var progress = element("div", "progress");
+      progress.appendChild(element("span"));
+      var bar = element("div", "bar");
+      bar.appendChild(
+        button("‹ Retour", "Revenir à la page précédente", function () {
+          history.back();
+        }),
+      );
+      var tools = element("div", "tools");
+      var smaller = button("A−", "Texte plus petit", function () {
+        resize(-1);
+      });
+      smaller.setAttribute("data-act", "smaller");
+      var bigger = button("A+", "Texte plus grand", function () {
+        resize(1);
+      });
+      bigger.setAttribute("data-act", "bigger");
+      var theme = button("Clair", "Changer de thème", nextTheme);
+      theme.setAttribute("data-act", "theme");
+      tools.appendChild(smaller);
+      tools.appendChild(bigger);
+      tools.appendChild(theme);
+      bar.appendChild(tools);
+
+      var page = element("main", "page");
+      var kicker = [article.source, article.date].filter(Boolean).join(" · ");
+      if (kicker) page.appendChild(element("p", "kicker", kicker));
+      page.appendChild(element("h1", "", frenchSpacing(article.title)));
+      if (article.subtitle) page.appendChild(element("p", "standfirst", frenchSpacing(article.subtitle)));
+      var byline = [article.authors, article.minutes + " min de lecture"].filter(Boolean).join(" · ");
+      page.appendChild(element("p", "byline", byline));
+      var body = element("div", "body");
+      body.appendChild(article.content);
+      page.appendChild(body);
+      var end = element("div", "end");
+      end.appendChild(element("span", "", "Lu via Europresse · BnF"));
+      var endTools = element("div", "tools");
+      endTools.appendChild(
+        button("Version d'origine", "Afficher la page d'origine d'Europresse", function () {
+          setActive(false, true);
+        }),
+      );
+      endTools.appendChild(
+        button("↑ Haut", "Revenir en haut de l'article", function () {
+          window.scrollTo(0, 0);
+        }),
+      );
+      end.appendChild(endTools);
+      page.appendChild(end);
+
+      wrap.appendChild(progress);
+      wrap.appendChild(bar);
+      wrap.appendChild(page);
+      root.appendChild(style);
+      root.appendChild(wrap);
+
+      // Barre masquée en descendant, réaffichée en remontant ; progression de lecture.
+      var lastY = window.scrollY;
+      window.addEventListener(
+        "scroll",
+        function () {
+          if (!active) return;
+          var y = window.scrollY;
+          if (y > lastY + 8 && y > 120) bar.classList.add("hidden");
+          else if (y < lastY - 8) bar.classList.remove("hidden");
+          lastY = y;
+          var max = document.documentElement.scrollHeight - window.innerHeight;
+          progress.firstChild.style.width = (max > 0 ? Math.min(100, (y / max) * 100) : 100) + "%";
+        },
+        { passive: true },
+      );
+    }
+
+    function showPill() {
+      if (pill) return;
+      var pillHost = document.createElement("div");
+      pillHost.id = "presse-bnf-reader-pill";
+      var pillRoot = pillHost.attachShadow ? pillHost.attachShadow({ mode: "open" }) : pillHost;
+      var style = element("style");
+      style.textContent = READER_CSS;
+      var pillButton = button("Mode lecture", "Afficher l'article en mode lecture", function () {
+        setActive(true, true);
+      });
+      pillButton.className = "pill";
+      pillRoot.appendChild(style);
+      pillRoot.appendChild(pillButton);
+      (document.body || document.documentElement).appendChild(pillHost);
+      fitToScreen(pillButton, "bottom");
+      pill = pillHost;
+    }
+
+    function setActive(on, remember) {
+      active = on;
+      if (on) {
+        if (!host.isConnected) {
+          if (!root.querySelector(".wrap")) build();
+          document.body.appendChild(host);
+          (document.head || document.documentElement).appendChild(pageStyle);
+        }
+        if (pill) {
+          pill.remove();
+          pill = null;
+        }
+        document.documentElement.classList.add("presse-bnf-lecture");
+        host.style.display = "";
+        applyTheme();
+        window.scrollTo(0, 0);
+      } else {
+        document.documentElement.classList.remove("presse-bnf-lecture");
+        host.style.display = "none";
+        showPill();
+      }
+      setViewport(on);
+      if (remember) {
+        prefs.enabled = on;
+        saveReaderPrefs(prefs);
+      }
+    }
+
+    return loadReaderPrefs().then(function (loaded) {
+      prefs = loaded;
+      // Attente légère du texte (page construite en JavaScript), puis extraction unique.
+      return waitFor(articleBody, 6000).then(function (body) {
+        var found = body ? extractArticle() : null;
+        if (!found) return;
+        article = found;
+        if (prefs.enabled) setActive(true, false);
+        else showPill();
       });
     });
   }

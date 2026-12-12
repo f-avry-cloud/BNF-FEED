@@ -626,7 +626,7 @@ function AutoOpenSection() {
     <Section
       title="Ouverture automatique"
       description={
-        "Avec le script compagnon, \u00ab\u00a0Ouvrir dans Europresse\u00a0\u00bb lance seul la recherche du titre et ouvre l'article quand il est identifié. Plus rien à coller."
+        "Avec le script compagnon, \u00ab\u00a0Ouvrir dans Europresse\u00a0\u00bb lance seul la recherche du titre et ouvre l'article quand il est identifié. Plus rien à coller, et l'article s'affiche en mode lecture adapté au téléphone."
       }
     >
       <p
@@ -698,7 +698,8 @@ function AutoOpenSection() {
         Le script agit seulement dans votre navigateur, avec votre session BnF : il remplit la recherche
         d&apos;Europresse et ouvre l&apos;article s&apos;il n&apos;y a qu&apos;un résultat, ou celui du journal d&apos;origine.
         Sinon, la liste des résultats s&apos;affiche, filtrée sur ce journal s&apos;il en compte plusieurs. Le titre
-        reste copié dans le presse-papiers en secours.
+        reste copié dans le presse-papiers en secours. Sur la page de l&apos;article, le mode lecture règle la taille
+        du texte et le thème (clair, sépia, sombre) ; «&nbsp;Version d&apos;origine&nbsp;» revient à la page d&apos;Europresse.
       </p>
     </Section>
   );
