@@ -8,7 +8,12 @@ import {
   DEFAULT_EZPROXY_PREFIX,
   isValidPortalUrl,
 } from "@/lib/bnf-resolver";
-import { COMPANION_SCRIPT_PATH, useCompanionVersion } from "@/lib/companion";
+import {
+  COMPANION_LATEST_VERSION,
+  COMPANION_SCRIPT_PATH,
+  isCompanionOutdated,
+  useCompanionVersion,
+} from "@/lib/companion";
 import {
   EUROPRESSE_DELAYS,
   exportFileName,
@@ -619,6 +624,7 @@ function RecentSection({ delayHours }: { delayHours: EuropresseDelay }) {
 
 function AutoOpenSection() {
   const version = useCompanionVersion();
+  const outdated = isCompanionOutdated(version);
   const stepClass = "list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-muted";
   const summaryClass = "cursor-pointer py-1 text-sm font-medium text-ink";
 
@@ -647,6 +653,18 @@ function AutoOpenSection() {
           </>
         )}
       </p>
+
+      {outdated && (
+        <div className="mb-4 rounded-md border border-accent/40 px-3 py-2.5 text-sm leading-relaxed text-ink">
+          <p className="font-medium">Mise à jour disponible : version {COMPANION_LATEST_VERSION}</p>
+          <p className="mt-1 text-muted">
+            Elle affiche un bouton « Mode lecture » en bas à droite des pages d&apos;article
+            d&apos;Europresse. Sur iPhone, dans Safari : touchez <strong className="text-ink">Installer le script</strong>{" "}
+            ci-dessous, ouvrez le menu des extensions (à gauche de l&apos;adresse), touchez Userscripts et validez
+            l&apos;installation : la nouvelle version remplace l&apos;ancienne.
+          </p>
+        </div>
+      )}
 
       <details className="border-t border-line py-2" open={!version}>
         <summary className={summaryClass}>iPhone ou iPad (Safari)</summary>
@@ -698,8 +716,10 @@ function AutoOpenSection() {
         Le script agit seulement dans votre navigateur, avec votre session BnF : il remplit la recherche
         d&apos;Europresse et ouvre l&apos;article s&apos;il n&apos;y a qu&apos;un résultat, ou celui du journal d&apos;origine.
         Sinon, la liste des résultats s&apos;affiche, filtrée sur ce journal s&apos;il en compte plusieurs. Le titre
-        reste copié dans le presse-papiers en secours. Sur la page de l&apos;article, le mode lecture règle la taille
-        du texte et le thème (clair, sépia, sombre) ; «&nbsp;Version d&apos;origine&nbsp;» revient à la page d&apos;Europresse.
+        reste copié dans le presse-papiers en secours. L&apos;article s&apos;ouvre de lui-même en mode lecture (taille du
+        texte, thème clair, sépia ou sombre) ; «&nbsp;Version d&apos;origine&nbsp;», en fin d&apos;article, revient à la
+        page d&apos;Europresse. Sur une page d&apos;article restée telle quelle, touchez le bouton «&nbsp;Mode
+        lecture&nbsp;» en bas à droite.
       </p>
     </Section>
   );

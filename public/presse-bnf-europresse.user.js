@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Presse BnF : ouverture automatique dans Europresse
 // @namespace    https://presse-bnf.vercel.app/
-// @version      1.4.0
+// @version      1.5.0
 // @description  Depuis Presse BnF, lance la recherche du titre dans Europresse (via le proxy de la BnF), ouvre l'article dès qu'il est identifié et l'affiche dans un mode lecture adapté au téléphone.
 // @author       Presse BnF
 // @match        https://presse-bnf.vercel.app/*
@@ -64,7 +64,7 @@
 (function () {
   "use strict";
 
-  var VERSION = "1.4.0";
+  var VERSION = "1.5.0";
   var MARK_ATTRIBUTE = "data-presse-bnf-compagnon";
   var STORAGE_KEY = "presse-bnf:pending";
   var PENDING_TTL_MS = 10 * 60 * 1000;
@@ -775,8 +775,9 @@
 
   function onEuropresse(isProxyLogin) {
     if (!isProxyLogin) hideHighlights();
-    if (!isProxyLogin && /^\/document\//i.test(location.pathname)) {
-      startReader().catch(function () {
+    if (!isProxyLogin) {
+      // Page d'article : mode lecture direct. Autres pages : article affiché dans la page (aperçu).
+      startReader(/^\/document\//i.test(location.pathname)).catch(function () {
         /* La page d'origine reste affichée. */
       });
     }
@@ -919,13 +920,43 @@
     return best;
   }
 
-  function articleBody() {
+  /**
+   * Bloc du texte de l'article, ou null. `strict` : repères d'Europresse
+   * seulement (pages de résultats : la liste ne doit pas passer pour un
+   * article) ; `minChars` : longueur minimale du texte.
+   */
+  function articleBody(strict, minChars) {
+    var min = minChars || 300;
     for (var i = 0; i < READER_SELECTORS.body.length; i++) {
-      var element = document.querySelector(READER_SELECTORS.body[i]);
-      if (element && squash(textOf(element)).length >= 300) return element;
+      if (strict && READER_SELECTORS.body[i] === "article") continue;
+      var candidates = document.querySelectorAll(READER_SELECTORS.body[i]);
+      for (var j = 0; j < candidates.length; j++) {
+        if (candidates[j].querySelector("a.docList-links")) continue;
+        if (squash(textOf(candidates[j])).length >= min) return candidates[j];
+      }
     }
+    if (strict) return null;
     var dense = densestBlock();
-    return dense && squash(textOf(dense)).length >= 300 ? dense : null;
+    return dense && squash(textOf(dense)).length >= min ? dense : null;
+  }
+
+  /** Empreinte du texte affiché, pour repérer un changement d'article. */
+  function signatureOf(body) {
+    var text = squash(textOf(body));
+    return text.length + ":" + text.slice(0, 160);
+  }
+
+  /** Premier repère trouvé autour du texte (même bloc), sinon dans toute la page. */
+  function pickNear(selectors, body) {
+    var scope = body.parentElement;
+    for (var level = 0; scope && scope !== document.body && level < 4; level++) {
+      for (var i = 0; i < selectors.length; i++) {
+        var found = scope.querySelector(selectors[i]);
+        if (found && squash(textOf(found))) return found;
+      }
+      scope = scope.parentElement;
+    }
+    return pick(selectors);
   }
 
   /** Copie épurée du texte : paragraphes, intertitres, citations, listes, liens, images. */
@@ -977,16 +1008,26 @@
     return match ? Number(match[1]) + " " + MONTH_LABELS[MONTHS[match[2]]] + " " + match[3] : "";
   }
 
-  /** Extrait l'article de la page Europresse, ou null si la page n'en contient pas. */
-  function extractArticle() {
-    var body = articleBody();
+  /**
+   * Extrait l'article de la page Europresse, ou null si la page n'en contient
+   * pas. `strict` : repères d'Europresse seulement ; `relaxed` : textes courts
+   * acceptés (demande explicite du lecteur).
+   */
+  function extractArticle(options) {
+    var settings = options || {};
+    var body = articleBody(settings.strict, settings.relaxed ? 120 : 300);
     if (!body) return null;
-    var titleElement = pick(READER_SELECTORS.title);
+    var find = settings.strict
+      ? function (selectors) {
+          return pickNear(selectors, body);
+        }
+      : pick;
+    var titleElement = find(READER_SELECTORS.title);
     var title = titleElement ? squash(textOf(titleElement)) : squash(document.title);
-    var sourceElement = pick(READER_SELECTORS.source);
-    var headerElement = pick(READER_SELECTORS.header);
-    var subtitleElement = pick(READER_SELECTORS.subtitle);
-    var authorsElement = pick(READER_SELECTORS.authors);
+    var sourceElement = find(READER_SELECTORS.source);
+    var headerElement = find(READER_SELECTORS.header);
+    var subtitleElement = find(READER_SELECTORS.subtitle);
+    var authorsElement = find(READER_SELECTORS.authors);
 
     var content = document.createElement("div");
     cleanNodes(body, content);
@@ -1003,7 +1044,7 @@
       if (!squash(element.textContent) && !element.querySelector("img")) element.remove();
     });
     var words = squash(content.textContent).split(" ").length;
-    if (words < 60) return null;
+    if (words < (settings.relaxed ? 25 : 60)) return null;
 
     var subtitle = subtitleElement ? squash(textOf(subtitleElement)) : "";
     return {
@@ -1092,7 +1133,14 @@
     return node;
   }
 
-  function startReader() {
+  /**
+   * Mode lecture. Page d'article (`/Document/…`) : il s'ouvre dès que le texte
+   * est trouvé, et le bouton « Mode lecture » reste proposé dans tous les cas.
+   * Autres pages (résultats) : un article affiché dans la page est repéré au
+   * fil de la navigation ; il s'ouvre en mode lecture quand on vient de choisir
+   * un résultat, sinon le bouton est proposé.
+   */
+  function startReader(isDocumentPage) {
     var host = document.createElement("div");
     host.id = "presse-bnf-reader";
     var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
@@ -1103,6 +1151,10 @@
     var prefs = null;
     var active = false;
     var pill = null;
+    var page = null;
+    var signature = "";
+    var lastResultClick = 0;
+    var listScroll = 0;
 
     function setViewport(reading) {
       if (reading) {
@@ -1156,6 +1208,11 @@
       saveReaderPrefs(prefs);
     }
 
+    function goBack() {
+      if (isDocumentPage) history.back();
+      else setActive(false, false); // retour à la liste des résultats
+    }
+
     function build() {
       var style = element("style");
       style.textContent = READER_CSS;
@@ -1165,9 +1222,7 @@
       progress.appendChild(element("span"));
       var bar = element("div", "bar");
       bar.appendChild(
-        button("‹ Retour", "Revenir à la page précédente", function () {
-          history.back();
-        }),
+        button("‹ Retour", isDocumentPage ? "Revenir à la page précédente" : "Revenir à la liste des résultats", goBack),
       );
       var tools = element("div", "tools");
       var smaller = button("A−", "Texte plus petit", function () {
@@ -1184,32 +1239,7 @@
       tools.appendChild(bigger);
       tools.appendChild(theme);
       bar.appendChild(tools);
-
-      var page = element("main", "page");
-      var kicker = [article.source, article.date].filter(Boolean).join(" · ");
-      if (kicker) page.appendChild(element("p", "kicker", kicker));
-      page.appendChild(element("h1", "", frenchSpacing(article.title)));
-      if (article.subtitle) page.appendChild(element("p", "standfirst", frenchSpacing(article.subtitle)));
-      var byline = [article.authors, article.minutes + " min de lecture"].filter(Boolean).join(" · ");
-      page.appendChild(element("p", "byline", byline));
-      var body = element("div", "body");
-      body.appendChild(article.content);
-      page.appendChild(body);
-      var end = element("div", "end");
-      end.appendChild(element("span", "", "Lu via Europresse · BnF"));
-      var endTools = element("div", "tools");
-      endTools.appendChild(
-        button("Version d'origine", "Afficher la page d'origine d'Europresse", function () {
-          setActive(false, true);
-        }),
-      );
-      endTools.appendChild(
-        button("↑ Haut", "Revenir en haut de l'article", function () {
-          window.scrollTo(0, 0);
-        }),
-      );
-      end.appendChild(endTools);
-      page.appendChild(end);
+      page = element("main", "page");
 
       wrap.appendChild(progress);
       wrap.appendChild(bar);
@@ -1234,61 +1264,155 @@
       );
     }
 
+    /** Affiche l'article dans la page de lecture. */
+    function show(found) {
+      article = found;
+      if (!page) build();
+      page.textContent = "";
+      var kicker = [article.source, article.date].filter(Boolean).join(" · ");
+      if (kicker) page.appendChild(element("p", "kicker", kicker));
+      page.appendChild(element("h1", "", frenchSpacing(article.title)));
+      if (article.subtitle) page.appendChild(element("p", "standfirst", frenchSpacing(article.subtitle)));
+      var byline = [article.authors, article.minutes + " min de lecture"].filter(Boolean).join(" · ");
+      page.appendChild(element("p", "byline", byline));
+      var body = element("div", "body");
+      body.appendChild(article.content);
+      page.appendChild(body);
+      var end = element("div", "end");
+      end.appendChild(element("span", "", "Lu via Europresse · BnF"));
+      var endTools = element("div", "tools");
+      endTools.appendChild(
+        button("Version d'origine", "Afficher la page d'origine d'Europresse", function () {
+          setActive(false, true);
+        }),
+      );
+      endTools.appendChild(
+        button("↑ Haut", "Revenir en haut de l'article", function () {
+          window.scrollTo(0, 0);
+        }),
+      );
+      end.appendChild(endTools);
+      page.appendChild(end);
+    }
+
     function showPill() {
-      if (pill) return;
-      var pillHost = document.createElement("div");
-      pillHost.id = "presse-bnf-reader-pill";
-      var pillRoot = pillHost.attachShadow ? pillHost.attachShadow({ mode: "open" }) : pillHost;
-      var style = element("style");
-      style.textContent = READER_CSS;
-      var pillButton = button("Mode lecture", "Afficher l'article en mode lecture", function () {
-        setActive(true, true);
-      });
-      pillButton.className = "pill";
-      pillRoot.appendChild(style);
-      pillRoot.appendChild(pillButton);
-      (document.body || document.documentElement).appendChild(pillHost);
-      fitToScreen(pillButton, "bottom");
-      pill = pillHost;
+      if (!pill) {
+        pill = document.createElement("div");
+        pill.id = "presse-bnf-reader-pill";
+        var pillRoot = pill.attachShadow ? pill.attachShadow({ mode: "open" }) : pill;
+        var style = element("style");
+        style.textContent = READER_CSS;
+        var pillButton = button("Mode lecture", "Afficher l'article en mode lecture", openFromPill);
+        pillButton.className = "pill";
+        pillRoot.appendChild(style);
+        pillRoot.appendChild(pillButton);
+        (document.body || document.documentElement).appendChild(pill);
+        fitToScreen(pillButton, "bottom");
+      }
+      pill.style.display = "";
+    }
+
+    function hidePill() {
+      if (pill) pill.style.display = "none";
+    }
+
+    /** Bouton « Mode lecture » : nouvelle lecture de la page, textes courts acceptés. */
+    function openFromPill() {
+      var found = extractArticle({ strict: !isDocumentPage, relaxed: true }) || article;
+      if (!found) {
+        showBanner("mode lecture indisponible ici", [
+          { text: "Le texte de l'article n'a pas été reconnu sur cette page." },
+          { text: "Adresse : " + location.pathname, mono: true },
+          { text: "Une capture d'écran de cette page permettra d'adapter le script." },
+        ]);
+        return;
+      }
+      if (found !== article) show(found);
+      setActive(true, true);
     }
 
     function setActive(on, remember) {
+      var reading = document.documentElement.classList.contains("presse-bnf-lecture");
       active = on;
       if (on) {
         if (!host.isConnected) {
-          if (!root.querySelector(".wrap")) build();
           document.body.appendChild(host);
           (document.head || document.documentElement).appendChild(pageStyle);
         }
-        if (pill) {
-          pill.remove();
-          pill = null;
-        }
+        hidePill();
+        if (!reading) listScroll = window.scrollY;
         document.documentElement.classList.add("presse-bnf-lecture");
         host.style.display = "";
         applyTheme();
-        window.scrollTo(0, 0);
       } else {
         document.documentElement.classList.remove("presse-bnf-lecture");
         host.style.display = "none";
         showPill();
       }
+      // Un bandeau de la recherche (résultats filtrés…) est masqué pendant la lecture.
+      var banner = document.getElementById("presse-bnf-banner");
+      if (banner) banner.style.display = on ? "none" : "";
       setViewport(on);
+      window.scrollTo(0, on || isDocumentPage ? 0 : listScroll);
       if (remember) {
         prefs.enabled = on;
         saveReaderPrefs(prefs);
       }
     }
 
+    /** Pages de résultats : repère un article affiché dans la page. */
+    function check() {
+      if (active) return;
+      var body = articleBody(true);
+      if (!body) {
+        signature = "";
+        article = null;
+        hidePill();
+        return;
+      }
+      var current = signatureOf(body);
+      if (current === signature) return;
+      var found = extractArticle({ strict: true });
+      if (!found) return;
+      signature = current;
+      show(found);
+      // Ouverture directe seulement juste après le choix d'un résultat (par le lecteur ou le script).
+      if (prefs.enabled && Date.now() - lastResultClick < 20000) setActive(true, false);
+      else showPill();
+    }
+
+    function watch() {
+      document.addEventListener(
+        "click",
+        function (event) {
+          var target = event.target;
+          if (target && target.closest && target.closest("a.docList-links")) lastResultClick = Date.now();
+        },
+        true,
+      );
+      var timer = null;
+      new MutationObserver(function () {
+        if (timer) return;
+        timer = setTimeout(function () {
+          timer = null;
+          check();
+        }, 400);
+      }).observe(document.documentElement, { childList: true, subtree: true });
+      check();
+    }
+
     return loadReaderPrefs().then(function (loaded) {
       prefs = loaded;
+      if (!isDocumentPage) {
+        watch();
+        return;
+      }
       // Attente légère du texte (page construite en JavaScript), puis extraction unique.
       return waitFor(articleBody, 6000).then(function (body) {
         var found = body ? extractArticle() : null;
-        if (!found) return;
-        article = found;
-        if (prefs.enabled) setActive(true, false);
-        else showPill();
+        if (found) show(found);
+        if (found && prefs.enabled) setActive(true, false);
+        else showPill(); // texte non reconnu : le bouton reste proposé
       });
     });
   }
