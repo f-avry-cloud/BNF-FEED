@@ -5,10 +5,14 @@ import type { FeedSource } from "./types";
  * le flux officiel est inutilisable : sans date (Le Parisien) ou refusé aux
  * lecteurs RSS hébergés (Le Soir, The Daily Telegraph). On n'y lit que le
  * titre, la date et le lien : l'article s'ouvre ensuite dans Europresse.
+ *
+ * Google renvoie au plus 100 articles, choisis par pertinence dans la période
+ * demandée : pour un journal très prolifique, une période courte (`12h`) donne
+ * les plus récents.
  */
-function googleNewsFeed(site: string, language: string, country: string): string {
+function googleNewsFeed(site: string, language: string, country: string, period = "1d"): string {
   const params = new URLSearchParams({
-    q: `site:${site} when:1d`,
+    q: `site:${site} when:${period}`,
     hl: language,
     gl: country,
     ceid: `${country}:${language.split("-")[0]}`,
@@ -115,7 +119,7 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
   {
     id: "le-parisien",
     name: "Le Parisien",
-    url: googleNewsFeed("leparisien.fr", "fr", "FR"),
+    url: googleNewsFeed("leparisien.fr", "fr", "FR", "12h"),
     category: "Nationale",
     accessType: "europresse",
     enabled: true,
@@ -155,7 +159,7 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
   {
     id: "the-daily-telegraph",
     name: "The Daily Telegraph",
-    url: googleNewsFeed("telegraph.co.uk", "en-GB", "GB"),
+    url: googleNewsFeed("telegraph.co.uk", "en-GB", "GB", "12h"),
     category: "International",
     accessType: "europresse",
     enabled: true,
