@@ -1,6 +1,22 @@
 import type { FeedSource } from "./types";
 
 /**
+ * Flux Google Actualités limité aux articles d'un site, pour les journaux dont
+ * le flux officiel est inutilisable : sans date (Le Parisien) ou refusé aux
+ * lecteurs RSS hébergés (Le Soir, The Daily Telegraph). On n'y lit que le
+ * titre, la date et le lien : l'article s'ouvre ensuite dans Europresse.
+ */
+function googleNewsFeed(site: string, language: string, country: string): string {
+  const params = new URLSearchParams({
+    q: `site:${site} when:1d`,
+    hl: language,
+    gl: country,
+    ceid: `${country}:${language.split("-")[0]}`,
+  });
+  return `https://news.google.com/rss/search?${params.toString()}`;
+}
+
+/**
  * Flux RSS publics proposés par défaut.
  *
  * `accessType` détermine la manière d'ouvrir un article :
@@ -44,7 +60,7 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
     id: "courrier-international",
     name: "Courrier international",
     url: "https://www.courrierinternational.com/feed/all/rss.xml",
-    category: "Nationale",
+    category: "International",
     accessType: "europresse",
     enabled: true,
   },
@@ -77,6 +93,70 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
     name: "Le Télégramme",
     url: "https://www.letelegramme.fr/bretagne/rss.xml",
     category: "Régionale",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "la-croix",
+    name: "La Croix",
+    url: "https://www.la-croix.com/feeds/rss/site.xml",
+    category: "Nationale",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "l-opinion",
+    name: "L'Opinion",
+    url: "https://www.lopinion.fr/index.rss",
+    category: "Nationale",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "le-parisien",
+    name: "Le Parisien",
+    url: googleNewsFeed("leparisien.fr", "fr", "FR"),
+    category: "Nationale",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "l-equipe",
+    name: "L'Équipe",
+    url: "https://dwh.lequipe.fr/api/edito/rss?path=/",
+    category: "Sport",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "le-temps",
+    name: "Le Temps",
+    url: "https://www.letemps.ch/articles.rss",
+    category: "International",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "le-soir",
+    name: "Le Soir",
+    url: googleNewsFeed("lesoir.be", "fr", "BE"),
+    category: "International",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "le-devoir",
+    name: "Le Devoir",
+    url: "https://www.ledevoir.com/rss/manchettes.xml",
+    category: "International",
+    accessType: "europresse",
+    enabled: true,
+  },
+  {
+    id: "the-daily-telegraph",
+    name: "The Daily Telegraph",
+    url: googleNewsFeed("telegraph.co.uk", "en-GB", "GB"),
+    category: "International",
     accessType: "europresse",
     enabled: true,
   },

@@ -7,6 +7,8 @@ export const FEED_CATEGORIES = [
   "Économie",
   "Investigation",
   "Régionale",
+  "International",
+  "Sport",
 ] as const;
 
 export type FeedCategory = (typeof FEED_CATEGORIES)[number];

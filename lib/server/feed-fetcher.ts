@@ -29,6 +29,8 @@ const MAX_CACHE_ENTRIES = 200;
 const MAX_FEED_BYTES = 5 * 1024 * 1024;
 const MAX_REDIRECTS = 4;
 const MAX_ITEMS_PER_FEED = 60;
+/** Articles examinés par flux : les plus récents d'entre eux sont gardés. */
+const MAX_PARSED_ITEMS = 200;
 const MAX_TOTAL_ITEMS = 800;
 const MAX_DESCRIPTION_LENGTH = 420;
 
@@ -248,6 +250,8 @@ interface CustomItem {
   "content:encoded"?: string;
   description?: string;
   id?: string;
+  /** Journal d'origine (`<source>`), présent dans les flux Google Actualités. */
+  source?: string | { _?: string };
 }
 
 const parser: Parser<Record<string, unknown>, CustomItem> = new Parser({
@@ -256,6 +260,7 @@ const parser: Parser<Record<string, unknown>, CustomItem> = new Parser({
       ["media:content", "mediaContent", { keepArray: true }],
       ["media:thumbnail", "mediaThumbnail", { keepArray: true }],
       ["media:group", "mediaGroup"],
+      ["source", "source"],
     ],
   },
 });
@@ -355,6 +360,49 @@ function parseDate(item: Parser.Item): string | null {
   return new Date(Math.min(time, Date.now())).toISOString();
 }
 
+/** Texte comparable : minuscules, lettres et chiffres seulement. */
+function comparable(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/**
+ * Titre sans le nom du journal ajouté par un agrégateur
+ * (Google Actualités : « Titre - Le Parisien »).
+ */
+function withoutSourceSuffix(title: string, source: string): string {
+  if (!source) return title;
+  for (const separator of [" - ", " | ", " – ", " — "]) {
+    const suffix = `${separator}${source}`;
+    if (title.length > suffix.length + 10 && title.endsWith(suffix)) return title.slice(0, -suffix.length).trim();
+  }
+  return title;
+}
+
+/**
+ * Le chapô ne fait-il que répéter le titre ? (Google Actualités : « Titre  Le
+ * Parisien » ; d'autres flux : titre recopié ou tronqué.)
+ */
+function echoesTitle(description: string, title: string, source: string): boolean {
+  const d = comparable(description);
+  const t = comparable(title);
+  if (!d || !t) return !d;
+  if (d === t || t.startsWith(d)) return true;
+  const rest = d.startsWith(t) ? d.slice(t.length).trim() : null;
+  return rest !== null && (rest === "" || rest === comparable(source));
+}
+
+/** Plus récents d'abord ; les articles sans date gardent leur ordre, à la fin. */
+function newestFirst(items: FeedItem[]): FeedItem[] {
+  const time = (item: FeedItem) => (item.publishedAt ? Date.parse(item.publishedAt) : Number.NEGATIVE_INFINITY);
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => time(b.item) - time(a.item) || a.index - b.index)
+    .map(({ item }) => item);
+}
+
 /** Analyse un document RSS/Atom et le convertit en articles normalisés. */
 export async function parseFeedXml(xml: string, feedUrl: string): Promise<FeedItem[]> {
   const source = xml.startsWith(BOM) ? xml.slice(1) : xml;
@@ -367,8 +415,9 @@ export async function parseFeedXml(xml: string, feedUrl: string): Promise<FeedIt
   const feedTitle = stripHtml(toText(feed.title)) || null;
   const items: FeedItem[] = [];
 
-  for (const item of feed.items ?? []) {
-    const title = stripHtml(toText(item.title));
+  for (const item of (feed.items ?? []).slice(0, MAX_PARSED_ITEMS)) {
+    const sourceName = stripHtml(toText(item.source));
+    const title = withoutSourceSuffix(stripHtml(toText(item.title)), sourceName);
     const rawLink = toText(item.link) || (/^https?:\/\//i.test(toText(item.guid)) ? toText(item.guid) : "");
     const link = rawLink ? cleanLink(rawLink, feedUrl) : null;
     if (!title || !link) continue;
@@ -382,15 +431,16 @@ export async function parseFeedXml(xml: string, feedUrl: string): Promise<FeedIt
       id: hashString(dedupeKey(link)),
       title,
       link: link.toString(),
-      description: description === title ? "" : description,
+      description: echoesTitle(description, title, sourceName) ? "" : description,
       image: extractImage(item, link.toString()),
       publishedAt: parseDate(item),
       feedUrl,
       feedTitle,
     });
-    if (items.length >= MAX_ITEMS_PER_FEED) break;
   }
-  return items;
+  // Certains flux (Google Actualités) ne sont pas classés par date : on garde
+  // les plus récents plutôt que les premiers.
+  return newestFirst(items).slice(0, MAX_ITEMS_PER_FEED);
 }
 
 /* -------------------------------------------------------------------------- */

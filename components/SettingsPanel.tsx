@@ -9,6 +9,7 @@ import {
   ezproxyLink,
   LICENCE_ENTRY_URLS,
   DEFAULT_EZPROXY_PREFIX,
+  feedOriginLabel,
   isValidPortalUrl,
 } from "@/lib/bnf-resolver";
 import {
@@ -168,13 +169,6 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (val
   );
 }
 
-function hostname(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
 
 /* --------------------------------- Journaux -------------------------------- */
 
@@ -204,7 +198,7 @@ function FeedsSection({ feeds, onNotify }: { feeds: FeedSource[]; onNotify: Sett
                   />
                   <div className="min-w-0 flex-1">
                     <p className={`truncate text-sm font-medium ${feed.enabled ? "" : "text-muted"}`}>{feed.name}</p>
-                    <p className="truncate text-xs text-muted">{hostname(feed.url)}</p>
+                    <p className="truncate text-xs text-muted">{feedOriginLabel(feed.url)}</p>
                   </div>
                   <select
                     value={feed.accessType}

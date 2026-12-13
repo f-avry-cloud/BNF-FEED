@@ -142,6 +142,34 @@ export function withSearchHandoff(portalUrl: string, handoff: SearchHandoff): st
   }
 }
 
+/** Hôtes d'agrégateurs dont les liens d'articles ne disent rien du titre. */
+const AGGREGATOR_HOSTS = ["news.google.com"];
+
+/** Le lien mène-t-il à un agrégateur plutôt qu'au site du journal ? */
+export function isAggregatorLink(url: string): boolean {
+  try {
+    return AGGREGATOR_HOSTS.includes(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Libellé de l'origine d'un flux : son site, ou « lesoir.be · via Google »
+ * pour un flux Google Actualités limité à un site.
+ */
+export function feedOriginLabel(feedUrl: string): string {
+  try {
+    const url = new URL(feedUrl);
+    const host = url.hostname.replace(/^www\./, "");
+    if (!isAggregatorLink(feedUrl)) return host;
+    const site = url.searchParams.get("q")?.match(/(?:^|\s)site:(\S+)/)?.[1];
+    return site ? `${site} · via Google` : "Google Actualités";
+  } catch {
+    return feedUrl;
+  }
+}
+
 export interface ResolvableArticle {
   title: string;
   link: string;
@@ -181,6 +209,8 @@ const KNOWN_SOURCES = [
   "L'Express",
   "Le Point",
   "La Croix",
+  "L'Opinion",
+  "L'Équipe",
   "L'Humanité",
   "Franceinfo",
   "France Info",
@@ -198,6 +228,13 @@ const KNOWN_SOURCES = [
   "Le Progrès",
   "Le Dauphiné libéré",
   "Nice-Matin",
+  "Le Temps",
+  "Le Soir",
+  "Le Devoir",
+  "The Telegraph",
+  "The Daily Telegraph",
+  "The Sunday Telegraph",
+  "El Watan",
   "AFP",
 ];
 
@@ -348,7 +385,8 @@ export function resolveArticleAction(
     targetUrl: withSearchHandoff(europresseUrl, {
       searchQuery,
       source,
-      articleUrl: article.link,
+      // Un lien d'agrégateur (Google Actualités) ne contient pas les mots du titre.
+      articleUrl: isAggregatorLink(article.link) ? undefined : article.link,
       publishedAt: article.publishedAt,
     }),
     searchQuery,
