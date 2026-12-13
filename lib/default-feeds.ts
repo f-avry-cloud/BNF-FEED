@@ -3,7 +3,7 @@ import type { FeedSource } from "./types";
 /**
  * Flux Google Actualités limité aux articles d'un site, pour les journaux dont
  * le flux officiel est inutilisable : sans date (Le Parisien) ou refusé aux
- * lecteurs RSS hébergés (Le Soir, The Daily Telegraph). On n'y lit que le
+ * lecteurs RSS hébergés (Les Échos, Le Soir, The Daily Telegraph). On n'y lit que le
  * titre, la date et le lien : l'article s'ouvre ensuite dans Europresse.
  *
  * Google renvoie au plus 100 articles, choisis par pertinence dans la période
@@ -39,7 +39,7 @@ export const DEFAULT_FEEDS: readonly FeedSource[] = [
   {
     id: "les-echos",
     name: "Les Échos",
-    url: "https://services.lesechos.fr/rss/les-echos-economie.xml",
+    url: googleNewsFeed("lesechos.fr", "fr", "FR"),
     category: "Économie",
     accessType: "europresse",
     enabled: true,
